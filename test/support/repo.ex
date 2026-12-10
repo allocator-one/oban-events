@@ -2,8 +2,9 @@ defmodule ObanEvents.Test.Repo do
   @moduledoc """
   Test Repo backed by an in-memory SQLite database.
 
-  Tests run Oban in inline mode, so jobs never touch the database. The Repo
-  only exists because Oban (since 2.22) checks at startup, in testing mode,
+  Tests run Oban in inline mode, so jobs never touch the database unless a
+  test switches to manual mode with `Oban.Testing.with_testing_mode/2`. The
+  Repo exists because Oban (since 2.22) checks at startup, in testing mode,
   that its `oban_jobs` table exists. `test/test_helper.exs` starts this Repo
   and creates the table before starting Oban.
 

@@ -1,7 +1,8 @@
 alias ObanEvents.Test.{ObanMigration, Repo}
 
 # Oban checks at startup (in testing mode) that its tables exist, so start an
-# in-memory SQLite Repo and create them. Nothing else uses the database.
+# in-memory SQLite Repo and create them. Only the tests that switch to manual
+# testing mode store jobs in it.
 {:ok, _} = Application.ensure_all_started(:ecto_sql)
 {:ok, _} = Repo.start_link(database: ":memory:", pool_size: 1, log: false)
 :ok = Ecto.Migrator.up(Repo, 1, ObanMigration, log: false)
