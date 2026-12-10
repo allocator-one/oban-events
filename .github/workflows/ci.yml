@@ -24,7 +24,7 @@ jobs:
             lint: true
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Elixir
         uses: erlef/setup-beam@v1
@@ -33,7 +33,7 @@ jobs:
           otp-version: ${{matrix.otp}}
 
       - name: Restore dependencies cache
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: deps
           key: ${{ runner.os }}-mix-${{ hashFiles('**/mix.lock') }}
@@ -52,7 +52,7 @@ jobs:
 
       # PLTs are tied to the Elixir/OTP version, so each matrix entry gets its own cache
       - name: Restore PLT cache
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         with:
           path: priv/plts
           key: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
@@ -65,7 +65,7 @@ jobs:
         run: mix coveralls.json
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v3
+        uses: codecov/codecov-action@v7
         with:
           files: ./cover/excoveralls.json
           fail_ci_if_error: false
