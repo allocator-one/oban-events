@@ -39,6 +39,11 @@ defmodule ObanEvents.DispatchWorkerTest do
       :unexpected_return_value
     end
 
+    def handle_event(:test_event, %Event{data: %{"action" => "bare_error"}}) do
+      send(self(), {:handler_called, :test_event, %{"action" => "bare_error"}})
+      :error
+    end
+
     def handle_event(_event, %Event{}), do: :ok
   end
 
@@ -131,7 +136,7 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert_received {:handler_called, :test_event, %{"action" => "success_with_result"}}
     end
 
-    test "handles unexpected return value gracefully" do
+    test "treats an unexpected return value as a failure" do
       job_args = %{
         "event_name" => "test_event",
         "handler_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestHandler",
@@ -142,11 +147,30 @@ defmodule ObanEvents.DispatchWorkerTest do
 
       log =
         capture_log(fn ->
-          assert :ok = perform_job(DispatchWorker, job_args)
+          assert {:error, {:unexpected_return, :unexpected_return_value}} =
+                   perform_job(DispatchWorker, job_args)
         end)
 
       assert log =~ "Event handler returned unexpected value"
       assert_received {:handler_called, :test_event, %{"action" => "unexpected"}}
+    end
+
+    test "treats a bare :error return as a failure" do
+      job_args = %{
+        "event_name" => "test_event",
+        "handler_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestHandler",
+        "data" => %{"action" => "bare_error"},
+        "event_id" => UUIDv7.generate(),
+        "idempotency_key" => UUIDv7.generate()
+      }
+
+      log =
+        capture_log(fn ->
+          assert {:error, {:unexpected_return, :error}} = perform_job(DispatchWorker, job_args)
+        end)
+
+      assert log =~ "Event handler returned unexpected value: :error"
+      assert_received {:handler_called, :test_event, %{"action" => "bare_error"}}
     end
   end
 
