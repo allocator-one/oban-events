@@ -63,6 +63,17 @@ defmodule ObanEventsTest do
     }
   end
 
+  # Test events module whose Oban options come from a module attribute
+  defmodule AttributeConfigEvents do
+    @moduledoc false
+    @oban_config {Oban, queue: :from_attribute, priority: 7}
+    use ObanEvents, oban: @oban_config
+
+    @events %{
+      test_event: [ObanEventsTest.TestHandler]
+    }
+  end
+
   # Test events module using an Oban instance that has a name but no module
   defmodule NamedInstanceEvents do
     @moduledoc false
@@ -123,6 +134,23 @@ defmodule ObanEventsTest do
 
       # Verify extra options are passed through from global config
       assert job.meta == %{"global" => "metadata"}
+    end
+
+    test "takes Oban options from a module attribute" do
+      assert {:ok, [job]} = AttributeConfigEvents.emit(:test_event, %{"test" => "data"})
+      assert job.queue == "from_attribute"
+      assert job.priority == 7
+    end
+
+    test "raises at compile time when :oban is not an instance or {instance, options}" do
+      assert_raise ArgumentError, ~r/expected :oban to be an Oban instance/, fn ->
+        Code.compile_string("""
+        defmodule BadObanOptionEvents do
+          use ObanEvents, oban: "MyApp.Oban"
+          @events %{test_event: [ObanEventsTest.TestHandler]}
+        end
+        """)
+      end
     end
 
     test "inserts through an Oban instance started by name only" do
