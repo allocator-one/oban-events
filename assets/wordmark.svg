@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="435" height="75" viewBox="-8 -6 878 150" role="img" aria-label="oban events">
+<title>oban events</title>
+<style>@media (prefers-color-scheme: dark) { [stroke="#1F2328"] { stroke: #E6EDF3 } [stroke="#7C4DDB"] { stroke: #B392F0 } [fill="#7C4DDB"] { fill: #B392F0 } }</style>
+<g fill="none" stroke-width="10" stroke-linecap="round" stroke="#7C4DDB"><path d="M41.7 102.1 A50 50 0 0 1 41.7 37.9"/><path d="M22.3 106.0 A68 68 0 0 1 22.3 34.0" opacity="0.55"/></g>
+<g fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" stroke="#7C4DDB"><circle cx="80" cy="70" r="30"/></g><circle cx="80" cy="70" r="9" fill="#7C4DDB"/>
+<g fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" stroke="#1F2328"><path d="M136 10 V100"/><circle cx="166" cy="70" r="30"/><circle cx="252" cy="70" r="30"/><path d="M282 40 V100"/><path d="M308 40 V100 M308 70 A30 30 0 0 1 368 70 V100"/></g>
+<g fill="none" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" stroke="#1F2328"><path d="M420 70 H480 A30 30 0 1 0 471.2 91.2"/><path d="M504 40 L532 100 L560 40"/><path d="M584 70 H644 A30 30 0 1 0 635.2 91.2"/><path d="M670 40 V100 M670 70 A30 30 0 0 1 730 70 V100"/><path d="M770 18 V82 Q770 100 788 100 H794"/><path d="M754 42 H792"/><path d="M856 48 C848 38 812 36 812 56 C812 74 858 66 858 84 C858 106 818 104 811 92"/></g>
+</svg>
