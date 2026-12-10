@@ -279,9 +279,10 @@ def handle_exhausted(event_name, handler, %Event{} = event, error) do
 end
 ```
 
-A handler that raises is retried by Oban as usual, but `handle_exhausted/4` is only called for
-`{:error, reason}`, or for an unexpected return value, which it receives as
-`{:unexpected_return, value}`.
+`handle_exhausted/4` is called on the last attempt whatever the failure. `error` is the
+`reason` from `{:error, reason}`, `{:unexpected_return, value}` for any other return value, or
+the exception when the handler raises. A throw or exit arrives wrapped in `Oban.CrashError`, as
+Oban records it.
 
 ### Renaming or removing a handler
 

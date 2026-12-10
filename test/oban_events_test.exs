@@ -284,6 +284,23 @@ defmodule ObanEventsTest do
       def handle_event(_event, %Event{}), do: :error
     end
 
+    # Handlers that crash instead of returning an error
+    defmodule RaisingHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: raise("handler crashed")
+    end
+
+    defmodule ThrowingHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: throw(:handler_threw)
+    end
+
     # Events module with custom exhausted handler
     defmodule EventsWithExhaustedHandler do
       @moduledoc false
@@ -291,7 +308,9 @@ defmodule ObanEventsTest do
 
       @events %{
         failing_event: [ObanEventsTest.FailingHandler],
-        bare_error_event: [ObanEventsTest.BareErrorHandler]
+        bare_error_event: [ObanEventsTest.BareErrorHandler],
+        raising_event: [ObanEventsTest.RaisingHandler],
+        throwing_event: [ObanEventsTest.ThrowingHandler]
       }
 
       # Track calls to handle_exhausted
@@ -337,6 +356,32 @@ defmodule ObanEventsTest do
 
       assert_received {:exhausted_called, :bare_error_event, ObanEventsTest.BareErrorHandler,
                        _event, {:unexpected_return, :error}}
+    end
+
+    test "calls handle_exhausted/4 with the exception when a handler raises on its last attempt" do
+      # Inline testing mode runs jobs with safe: false, so the crash reaches
+      # the caller here, after handle_exhausted/4 has run. A real queue records
+      # it on the job and discards the job instead
+      capture_log(fn ->
+        assert_raise RuntimeError, "handler crashed", fn ->
+          EventsWithExhaustedHandler.emit(:raising_event, %{"test" => "data"})
+        end
+      end)
+
+      assert_received {:exhausted_called, :raising_event, ObanEventsTest.RaisingHandler, _event,
+                       %RuntimeError{message: "handler crashed"}}
+    end
+
+    test "calls handle_exhausted/4 with an Oban.CrashError when a handler throws on its last attempt" do
+      capture_log(fn ->
+        # Inline mode re-raises the throw as an Oban.CrashError
+        assert_raise Oban.CrashError, fn ->
+          EventsWithExhaustedHandler.emit(:throwing_event, %{"test" => "data"})
+        end
+      end)
+
+      assert_received {:exhausted_called, :throwing_event, ObanEventsTest.ThrowingHandler, _event,
+                       %Oban.CrashError{reason: :handler_threw}}
     end
 
     test "overriding handle_exhausted/4 compiles without warnings, with or without @impl" do

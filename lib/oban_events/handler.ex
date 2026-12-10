@@ -45,6 +45,8 @@ defmodule ObanEvents.Handler do
 
   If a handler returns `{:error, reason}` or raises an exception, Oban will
   automatically retry the job according to the worker's retry configuration.
+  On the last attempt, the events module's `handle_exhausted/4` is called in
+  both cases.
 
   ## Event Metadata
 
