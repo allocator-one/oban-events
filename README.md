@@ -211,9 +211,15 @@ an instance started as `{Oban, name: MyApp.Oban, ...}`. Without `:oban`, the def
 | `tags` | `[]` |
 
 A handler written as `{Module, oban: [...]}` overrides these with any
-[`Oban.Job.new/2`](https://hexdocs.pm/oban/Oban.Job.html) option, including `scheduled_at`,
-`schedule_in`, `meta` and `unique`. The Oban instance itself is the same for every handler.
+[`Oban.Job.new/2`](https://hexdocs.pm/oban/Oban.Job.html) option, such as `scheduled_at`,
+`schedule_in` or `meta`. The Oban instance itself is the same for every handler.
 Options must go under `oban:`: a handler written as `{Module, priority: 0}` fails the build.
+
+`unique` is accepted but does not deduplicate events. ObanEvents inserts its jobs with
+`Oban.insert_all`, and Oban's open-source engines ignore `unique` there. The Smart engine in
+Oban Pro does honour it, but each job's args carry a new `event_id` and `idempotency_key`, so
+the default comparison of args never finds a match. To make a handler safe to run twice, use
+the event's `idempotency_key` instead (see [Event metadata](#event-metadata)).
 
 ### Event metadata
 
