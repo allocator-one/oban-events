@@ -271,6 +271,7 @@ When a handler returns `{:error, reason}` on its last attempt, ObanEvents logs a
 calls `handle_exhausted/4` on your events module. Override it to alert someone or keep the event:
 
 ```elixir
+@impl true
 def handle_exhausted(event_name, handler, %Event{} = event, error) do
   Sentry.capture_message("Event handler exhausted its attempts",
     extra: %{event: event_name, handler: handler, event_id: event.event_id, error: error}

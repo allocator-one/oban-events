@@ -295,6 +295,7 @@ defmodule ObanEventsTest do
       }
 
       # Track calls to handle_exhausted
+      @impl true
       def handle_exhausted(event_name, handler_module, event, error) do
         send(self(), {:exhausted_called, event_name, handler_module, event, error})
         :ok
@@ -336,6 +337,25 @@ defmodule ObanEventsTest do
 
       assert_received {:exhausted_called, :bare_error_event, ObanEventsTest.BareErrorHandler,
                        _event, {:unexpected_return, :error}}
+    end
+
+    test "overriding handle_exhausted/4 compiles without warnings, with or without @impl" do
+      for {name, impl} <- [{ImplTrueExhausted, "@impl true"}, {NoImplExhausted, ""}] do
+        warnings =
+          ExUnit.CaptureIO.capture_io(:stderr, fn ->
+            Code.compile_string("""
+            defmodule #{inspect(name)} do
+              use ObanEvents
+              @events %{test_event: [ObanEventsTest.TestHandler]}
+
+              #{impl}
+              def handle_exhausted(_event_name, _handler_module, _event, _error), do: :ok
+            end
+            """)
+          end)
+
+        assert warnings == ""
+      end
     end
 
     test "uses default handler when handle_exhausted/4 is not overridden" do

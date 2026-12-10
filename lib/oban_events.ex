@@ -113,19 +113,46 @@ defmodule ObanEvents do
   @callback emit(atom(), map(), keyword()) :: {:ok, [Oban.Job.t()]}
 
   @doc """
-  Get all handler modules registered for a given event.
-  """
-  @callback get_handlers!(atom()) :: [module()]
+  Called when an event handler exhausts all retry attempts.
 
-  @doc """
-  Get all registered event names.
-  """
-  @callback all_events() :: [atom()]
+  This callback is invoked after a handler has failed `max_attempts` times
+  and Oban has discarded the job. The worker always logs a warning before
+  calling this function.
 
-  @doc """
-  Check if an event is registered.
+  Override this function to add custom behavior like alerting, storing in
+  a dead letter queue, or sending to an error tracking service.
+
+  ## Parameters
+
+  - `event_name` - The event that was being processed
+  - `handler_module` - The handler that failed
+  - `event` - The Event struct with all metadata
+  - `error` - The error reason from the last attempt
+
+  ## Examples
+
+      @impl true
+      def handle_exhausted(event_name, handler_module, event, error) do
+        Sentry.capture_message("Event handler exhausted",
+          extra: %{
+            event: event_name,
+            handler: handler_module,
+            event_id: event.event_id,
+            error: error
+          }
+        )
+      end
+
   """
-  @callback registered?(atom()) :: boolean()
+  @callback handle_exhausted(
+              event_name :: atom(),
+              handler_module :: module(),
+              event :: ObanEvents.Event.t(),
+              error :: term()
+            ) :: term()
+
+  # get_handlers!/1, all_events/0 and registered?/1 are callbacks of
+  # ObanEvents.Registry, which every events module also implements
 
   @default_oban_opts [queue: :oban_events, max_attempts: 3, priority: 2, tags: []]
 
@@ -159,6 +186,7 @@ defmodule ObanEvents do
 
   defmacro __using__(opts) do
     quote do
+      @behaviour ObanEvents
       use ObanEvents.Registry
 
       # The options are evaluated here, in the module being compiled, rather
@@ -172,37 +200,7 @@ defmodule ObanEvents do
       # Global Oban job defaults (can be overridden per-handler)
       @oban_global_opts oban_global_opts
 
-      @doc """
-      Called when an event handler exhausts all retry attempts.
-
-      This callback is invoked after a handler has failed `max_attempts` times
-      and Oban has discarded the job. The worker always logs a warning before
-      calling this function.
-
-      Override this function to add custom behavior like alerting, storing in
-      a dead letter queue, or sending to an error tracking service.
-
-      ## Parameters
-
-      - `event_name` - The event that was being processed
-      - `handler_module` - The handler that failed
-      - `event` - The Event struct with all metadata
-      - `error` - The error reason from the last attempt
-
-      ## Examples
-
-          def handle_exhausted(event_name, handler_module, event, error) do
-            Sentry.capture_message("Event handler exhausted",
-              extra: %{
-                event: event_name,
-                handler: handler_module,
-                event_id: event.event_id,
-                error: error
-              }
-            )
-          end
-
-      """
+      @impl true
       def handle_exhausted(_event_name, _handler_module, _event, _error) do
         # Default no-op - worker already logs the failure
         :ok
@@ -273,6 +271,7 @@ defmodule ObanEvents do
       Raises `ArgumentError` if the event is not registered, or if `opts`
       contains an unknown option.
       """
+      @impl true
       @spec emit(atom(), map(), keyword()) :: {:ok, [Oban.Job.t()]}
       # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
       def emit(event_name, data, opts \\ []) when is_atom(event_name) and is_map(data) do
