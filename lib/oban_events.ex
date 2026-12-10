@@ -101,6 +101,8 @@ defmodule ObanEvents do
       end
   """
 
+  alias ObanEvents.DispatchWorker
+
   @doc """
   Emit an event.
 
@@ -187,6 +189,60 @@ defmodule ObanEvents do
     {instance, Keyword.merge(@default_oban_opts, oban_opts)}
   end
 
+  # The body of every events module's emit/3, kept here rather than generated
+  # into each module: one job per handler, inserted in a single insert_all
+  @doc false
+  @spec __emit__(
+          module(),
+          atom(),
+          keyword(),
+          [ObanEvents.Registry.handler()],
+          atom(),
+          map(),
+          keyword()
+        ) ::
+          {:ok, [Oban.Job.t()]}
+  def __emit__(events_module, oban_instance, global_opts, handlers, event_name, data, opts) do
+    opts = Keyword.validate!(opts, [:causation_id, :correlation_id])
+
+    # Shared by every handler's job; each job gets its own idempotency_key
+    args = %{
+      event_name: Atom.to_string(event_name),
+      events_module: Atom.to_string(events_module),
+      data: data,
+      event_id: UUIDv7.generate(),
+      causation_id: opts[:causation_id],
+      correlation_id: opts[:correlation_id]
+    }
+
+    case Enum.map(handlers, &new_job(&1, args, global_opts)) do
+      [] ->
+        {:ok, []}
+
+      # Inside a transaction, the inserts are part of it. Passing the instance
+      # name rather than calling it makes instances started by name only work
+      # as well as `use Oban` modules
+      jobs ->
+        {:ok, Oban.insert_all(oban_instance, jobs)}
+    end
+  end
+
+  defp new_job(handler, args, global_opts) do
+    {handler_module, handler_opts} =
+      case handler do
+        {module, opts} -> {module, opts}
+        module -> {module, []}
+      end
+
+    args
+    |> Map.merge(%{
+      handler_module: Atom.to_string(handler_module),
+      idempotency_key: UUIDv7.generate()
+    })
+    # Per-handler options go on top of the global defaults
+    |> DispatchWorker.new(Keyword.merge(global_opts, Keyword.get(handler_opts, :oban, [])))
+  end
+
   defmacro __using__(opts) do
     quote do
       @behaviour ObanEvents
@@ -215,11 +271,8 @@ defmodule ObanEvents do
     end
   end
 
-  # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
   defmacro __before_compile__(_env) do
     quote do
-      alias ObanEvents.{DispatchWorker, Event}
-
       @doc """
       Emit an event.
 
@@ -276,64 +329,18 @@ defmodule ObanEvents do
       """
       @impl true
       @spec emit(atom(), map(), keyword()) :: {:ok, [Oban.Job.t()]}
-      # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
       def emit(event_name, data, opts \\ []) when is_atom(event_name) and is_map(data) do
         handlers = get_handlers!(event_name)
 
-        # Generate event_id once - shared by all handler jobs for this emit
-        event_id = UUIDv7.generate()
-        opts = Keyword.validate!(opts, [:causation_id, :correlation_id])
-        causation_id = Keyword.get(opts, :causation_id)
-        correlation_id = Keyword.get(opts, :correlation_id)
-
-        jobs =
-          Enum.flat_map(handlers, fn handler_spec ->
-            # Parse handler - can be atom or {atom, opts}
-            {handler_module, handler_opts} =
-              case handler_spec do
-                {module, opts} when is_atom(module) -> {module, opts}
-                module when is_atom(module) -> {module, []}
-              end
-
-            # Merge per-handler oban options with global defaults
-            job_opts = build_job_opts(handler_opts)
-
-            [
-              DispatchWorker.new(
-                %{
-                  event_name: Atom.to_string(event_name),
-                  handler_module: Atom.to_string(handler_module),
-                  events_module: Atom.to_string(__MODULE__),
-                  data: data,
-                  event_id: event_id,
-                  idempotency_key: UUIDv7.generate(),
-                  causation_id: causation_id,
-                  correlation_id: correlation_id
-                },
-                job_opts
-              )
-            ]
-          end)
-
-        if jobs == [] do
-          # No handlers registered, nothing to do
-          {:ok, []}
-        else
-          # Insert all jobs in a single operation
-          # If called within a transaction, these inserts are part of it
-          # Oban.insert_all always returns a list of jobs. Pass the instance
-          # name rather than calling it, so instances started by name only
-          # work as well as `use Oban` modules
-          {:ok, Oban.insert_all(@oban_instance, jobs)}
-        end
-      end
-
-      # Extracts Oban job options from handler opts and merges with global defaults
-      defp build_job_opts(handler_opts) do
-        oban_opts = Keyword.get(handler_opts, :oban, [])
-
-        # Merge per-handler opts on top of global defaults, allowing any Oban.Job.new option
-        Keyword.merge(@oban_global_opts, oban_opts)
+        ObanEvents.__emit__(
+          __MODULE__,
+          @oban_instance,
+          @oban_global_opts,
+          handlers,
+          event_name,
+          data,
+          opts
+        )
       end
     end
   end
