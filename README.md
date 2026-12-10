@@ -327,7 +327,7 @@ Every events module gets:
 | Function | Returns |
 |---|---|
 | `emit(event, data, opts \\ [])` | `{:ok, [Oban.Job.t()]}`; raises `ArgumentError` for an unregistered event |
-| `get_handlers!(event)` | the handlers registered for `event` |
+| `get_handlers!(event)` | the handlers registered for `event`, as written in `@events` |
 | `all_events()` | every registered event name |
 | `registered?(event)` | `true` or `false` |
 

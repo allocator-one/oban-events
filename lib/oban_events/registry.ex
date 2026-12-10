@@ -32,12 +32,18 @@ defmodule ObanEvents.Registry do
   3. The system will automatically route events to handlers
   """
 
+  @typedoc """
+  A handler as written in `@events`: a module, or a module with options such
+  as `{MyApp.EmailHandler, oban: [priority: 0]}`.
+  """
+  @type handler :: module() | {module(), keyword()}
+
   @doc """
-  Get all handler modules registered for a given event.
+  Get the handlers registered for a given event, as written in `@events`.
 
   Raises an error if the event is not registered.
   """
-  @callback get_handlers!(atom()) :: [module()]
+  @callback get_handlers!(atom()) :: [handler()]
 
   @doc """
   Get all registered event names.
@@ -139,15 +145,18 @@ defmodule ObanEvents.Registry do
 
       Raises an error if the event is not registered.
 
+      Handlers are returned as written in `@events`: a module, or a module
+      with options.
+
       ## Examples
 
           iex> MyApp.Events.get_handlers!(:user_created)
-          [MyApp.EmailHandler, MyApp.AnalyticsHandler]
+          [MyApp.EmailHandler, {MyApp.AnalyticsHandler, oban: [priority: 9]}]
 
           iex> MyApp.Events.get_handlers!(:unknown_event)
           ** (ArgumentError) Unknown event: :unknown_event. Known events: [:user_created, ...]
       """
-      @spec get_handlers!(atom()) :: [module()]
+      @spec get_handlers!(atom()) :: [ObanEvents.Registry.handler()]
       @impl true
       def get_handlers!(event_name) when is_atom(event_name) do
         case Map.fetch(@events, event_name) do
