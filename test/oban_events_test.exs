@@ -136,6 +136,21 @@ defmodule ObanEventsTest do
       assert job.meta == %{"global" => "metadata"}
     end
 
+    test "generates no helper functions that clash with the events module's own" do
+      [{module, _}] =
+        Code.compile_string("""
+        defmodule OwnBuildJobOptsEvents do
+          use ObanEvents
+          @events %{test_event: [ObanEventsTest.TestHandler]}
+
+          def build_job_opts(opts), do: {:mine, opts}
+        end
+        """)
+
+      assert module.build_job_opts([]) == {:mine, []}
+      assert {:ok, [_job]} = module.emit(:test_event, %{"test" => "data"})
+    end
+
     test "takes Oban options from a module attribute" do
       assert {:ok, [job]} = AttributeConfigEvents.emit(:test_event, %{"test" => "data"})
       assert job.queue == "from_attribute"
