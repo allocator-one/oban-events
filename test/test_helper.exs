@@ -1,13 +1,17 @@
-# Start Oban for testing with inline mode
-# This allows tests to run and execute jobs immediately
-{:ok, _} = Application.ensure_all_started(:postgrex)
-{:ok, _} = Application.ensure_all_started(:ecto)
+alias ObanEvents.Test.{ObanMigration, Repo}
 
-# Start Oban in test mode with inline execution
-# This doesn't require a real database connection
+# Oban checks at startup (in testing mode) that its tables exist, so start an
+# in-memory SQLite Repo and create them. Nothing else uses the database.
+{:ok, _} = Application.ensure_all_started(:ecto_sql)
+{:ok, _} = Repo.start_link(database: ":memory:", pool_size: 1, log: false)
+:ok = Ecto.Migrator.up(Repo, 1, ObanMigration, log: false)
+
+# Start Oban in test mode with inline execution: jobs run immediately in the
+# calling process instead of being stored and picked up by queues
 {:ok, _} =
   Oban.start_link(
-    repo: ObanEvents.Test.Repo,
+    repo: Repo,
+    engine: Oban.Engines.Lite,
     notifier: Oban.Notifiers.PG,
     testing: :inline,
     queues: false,

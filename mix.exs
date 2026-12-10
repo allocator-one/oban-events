@@ -8,7 +8,7 @@ defmodule ObanEvents.MixProject do
     [
       app: :oban_events,
       version: @version,
-      elixir: "~> 1.18",
+      elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -42,8 +42,9 @@ defmodule ObanEvents.MixProject do
     [
       {:oban, "~> 2.0"},
       {:uuidv7, "~> 0.2 or ~> 1.0"},
-      # Postgrex needed for Oban in test environment
-      {:postgrex, ">= 0.0.0", only: :test},
+      # In-memory SQLite backs the test Repo, so Oban's startup migration
+      # check passes without a database server
+      {:ecto_sqlite3, "~> 0.27", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
