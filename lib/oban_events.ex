@@ -35,7 +35,7 @@ defmodule ObanEvents do
 
   Emit events (preferably within transactions):
 
-      MyApp.Repo.transaction(fn ->
+      MyApp.Repo.transact(fn ->
         with {:ok, user} <- MyApp.Repo.insert(changeset),
              {:ok, _jobs} <- MyApp.Events.emit(:user_created, %{
                user_id: user.id,
@@ -44,6 +44,11 @@ defmodule ObanEvents do
           {:ok, user}
         end
       end)
+
+  `Repo.transact/2` (Ecto 3.13 and later) rolls back when the function returns
+  `{:error, reason}` and returns `{:ok, user}` or `{:error, reason}`. With
+  `Repo.transaction/1`, an `{:error, reason}` would be committed and wrapped as
+  `{:ok, {:error, reason}}`, so call `Repo.rollback/1` on errors instead.
 
   ## Event flow
 

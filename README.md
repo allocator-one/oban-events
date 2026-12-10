@@ -53,6 +53,9 @@ end)
 If the insert fails, nothing is emitted. If the commit succeeds, the jobs are committed with the
 user row, and Oban runs them even if the node restarts immediately afterwards.
 
+`Repo.transact/2` needs Ecto 3.13 or later. With `Repo.transaction/1`, a function returning
+`{:error, reason}` is committed, so call `Repo.rollback/1` on errors instead.
+
 ### Add a handler without changing the code that emits the event
 
 Which handlers run for which event is declared in one place. The code that emits
