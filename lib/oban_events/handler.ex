@@ -67,7 +67,9 @@ defmodule ObanEvents.Handler do
   3. Use `event_id` as `causation_id` when emitting child events
   4. Use `correlation_id` to group related business operations
   5. Log important actions for debugging
-  6. Return errors for retriable failures, :ok for non-retriable ones
+  6. Return `{:error, reason}` for failures a retry may fix, and
+     `{:cancel, reason}` for ones it can't, rather than `:ok`, which records
+     the job as completed
   """
 
   alias ObanEvents.Event
