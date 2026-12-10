@@ -34,7 +34,10 @@ defmodule ObanEvents.RegistryTest do
 
       # Additional events for testing
       test_event_one: [HandlerOne],
-      test_event_two: [HandlerTwo]
+      test_event_two: [HandlerTwo],
+
+      # Event with a handler that has options
+      handler_with_options_event: [HandlerOne, {HandlerTwo, oban: [priority: 0]}]
     }
   end
 
@@ -51,6 +54,12 @@ defmodule ObanEvents.RegistryTest do
       handlers = TestRegistry.get_handlers!(:single_handler_event)
 
       assert handlers == [TestRegistry.HandlerOne]
+    end
+
+    test "returns handlers with options as {module, options} tuples" do
+      handlers = TestRegistry.get_handlers!(:handler_with_options_event)
+
+      assert handlers == [TestRegistry.HandlerOne, {TestRegistry.HandlerTwo, oban: [priority: 0]}]
     end
 
     test "returns empty list for event with no handlers" do
@@ -101,9 +110,10 @@ defmodule ObanEvents.RegistryTest do
       assert :no_handler_event in events
       assert :test_event_one in events
       assert :test_event_two in events
+      assert :handler_with_options_event in events
 
-      # Should return exactly 5 events
-      assert length(events) == 5
+      # Should return exactly 6 events
+      assert length(events) == 6
     end
 
     test "returns a list of atoms" do
