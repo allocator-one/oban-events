@@ -68,6 +68,7 @@ defmodule ObanEvents do
 
   Per-handler options (override globals):
   - Handlers can be atoms (use defaults) or tuples with Oban options: `{Handler, oban: [priority: 0, max_attempts: 10, queue: :critical, tags: ["urgent"]]}`
+  - `:oban` is the only handler option; any other key, such as `{Handler, priority: 0}`, fails compilation
 
   ## API
 
@@ -218,6 +219,8 @@ defmodule ObanEvents do
       - `:causation_id` - Event ID that caused this emit (for event chains)
       - `:correlation_id` - Group related events from the same business operation
 
+      Any other option raises `ArgumentError`.
+
       ## Examples
 
           # Basic emit
@@ -246,7 +249,8 @@ defmodule ObanEvents do
 
       ## Errors
 
-      Raises `ArgumentError` if the event is not registered.
+      Raises `ArgumentError` if the event is not registered, or if `opts`
+      contains an unknown option.
       """
       @spec emit(atom(), map(), keyword()) :: {:ok, [Oban.Job.t()]}
       # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
@@ -255,6 +259,7 @@ defmodule ObanEvents do
 
         # Generate event_id once - shared by all handler jobs for this emit
         event_id = UUIDv7.generate()
+        opts = Keyword.validate!(opts, [:causation_id, :correlation_id])
         causation_id = Keyword.get(opts, :causation_id)
         correlation_id = Keyword.get(opts, :correlation_id)
 

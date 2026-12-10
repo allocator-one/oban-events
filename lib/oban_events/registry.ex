@@ -128,6 +128,8 @@ defmodule ObanEvents.Registry do
           "@events must contain module names (atoms) or tuples like {Module, opts}, found invalid handlers: #{inspect(invalid_handlers)}"
     end
 
+    validate_handler_options!(events, env)
+
     quote do
       @doc false
       def __events__, do: @events
@@ -199,5 +201,30 @@ defmodule ObanEvents.Registry do
         Map.has_key?(@events, event_name)
       end
     end
+  end
+
+  # Handler options must be a keyword list whose only key is :oban, itself a
+  # keyword list, so that {Handler, priority: 0} (missing oban:) fails the
+  # build instead of having its options silently ignored
+  defp validate_handler_options!(events, env) do
+    invalid =
+      for {event, handlers} <- events,
+          {module, opts} <- handlers,
+          not valid_handler_options?(opts),
+          do: {event, module, opts}
+
+    if invalid != [] do
+      raise CompileError,
+        file: env.file,
+        line: env.line,
+        description:
+          "handler options must be a keyword list with only an :oban key, such as " <>
+            "{Module, oban: [priority: 0]}, found: #{inspect(invalid)}"
+    end
+  end
+
+  defp valid_handler_options?(opts) do
+    Keyword.keyword?(opts) and Keyword.keys(opts) -- [:oban] == [] and
+      Keyword.keyword?(Keyword.get(opts, :oban, []))
   end
 end

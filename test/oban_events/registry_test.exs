@@ -211,6 +211,32 @@ defmodule ObanEvents.RegistryTest do
       end
     end
 
+    test "raises when handler options are not under :oban" do
+      assert_raise CompileError,
+                   ~r/handler options must be a keyword list with only an :oban key/,
+                   fn ->
+                     Code.compile_string("""
+                     defmodule TestHandlerOptsWithoutOban do
+                       use ObanEvents
+                       @events %{user_created: [{SomeHandler, priority: 0}]}
+                     end
+                     """)
+                   end
+    end
+
+    test "raises when handler :oban options are not a keyword list" do
+      assert_raise CompileError,
+                   ~r/handler options must be a keyword list with only an :oban key/,
+                   fn ->
+                     Code.compile_string("""
+                     defmodule TestHandlerObanOptsNotKeyword do
+                       use ObanEvents
+                       @events %{user_created: [{SomeHandler, oban: :critical}]}
+                     end
+                     """)
+                   end
+    end
+
     test "compiles successfully with valid @events" do
       assert Code.compile_string("""
              defmodule TestValidHandlers do
