@@ -479,7 +479,7 @@ defmodule ObanEventsTest do
       }
 
       capture_log(fn ->
-        assert_raise UndefinedFunctionError, fn -> ObanEvents.DispatchWorker.perform(job) end
+        assert_raise UndefinedFunctionError, fn -> DispatchWorker.perform(job) end
       end)
 
       assert_received {:exhausted_called, event_name, handler_module, _event,

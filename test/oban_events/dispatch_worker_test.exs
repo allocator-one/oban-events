@@ -52,6 +52,20 @@ defmodule ObanEvents.DispatchWorkerTest do
     def handle_event(_event, %Event{}), do: :ok
   end
 
+  # The events module that emit names in every job's args
+  defmodule TestEvents do
+    @moduledoc false
+    use ObanEvents
+
+    @events %{test_event: [ObanEvents.DispatchWorkerTest.TestHandler]}
+
+    @impl true
+    def handle_exhausted(event_name, handler_module, _event, error) do
+      send(self(), {:exhausted_called, event_name, handler_module, error})
+      :ok
+    end
+  end
+
   describe "perform/1" do
     test "successfully processes event and calls handler" do
       job_args = %{
@@ -171,6 +185,7 @@ defmodule ObanEvents.DispatchWorkerTest do
         end)
 
       refute log =~ "exhausted all retry attempts"
+      refute_received {:exhausted_called, _, _, _}
     end
 
     test "calls handle_exhausted/4 before re-raising a crash on the last attempt" do
@@ -182,6 +197,10 @@ defmodule ObanEvents.DispatchWorkerTest do
         end)
 
       assert log =~ "exhausted all retry attempts"
+      refute log =~ "Failed to call custom handle_exhausted/4"
+
+      assert_received {:exhausted_called, :test_event, ObanEvents.DispatchWorkerTest.TestHandler,
+                       %RuntimeError{message: "Test exception"}}
     end
 
     test "passes a {:snooze, period} result through to Oban" do
@@ -282,6 +301,7 @@ defmodule ObanEvents.DispatchWorkerTest do
     %{
       "event_name" => "test_event",
       "handler_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestHandler",
+      "events_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestEvents",
       "data" => %{"action" => action},
       "event_id" => UUIDv7.generate(),
       "idempotency_key" => UUIDv7.generate()
