@@ -99,7 +99,7 @@ defmodule ObanEvents.DispatchWorkerTest do
       end
     end
 
-    test "returns error for invalid job arguments" do
+    test "cancels a job with invalid arguments instead of retrying it" do
       # Missing required fields
       job_args = %{
         "handler_module" => "SomeHandler",
@@ -108,7 +108,7 @@ defmodule ObanEvents.DispatchWorkerTest do
 
       log =
         capture_log(fn ->
-          assert {:error, _} = perform_job(DispatchWorker, job_args)
+          assert {:cancel, "Invalid job arguments" <> _} = perform_job(DispatchWorker, job_args)
         end)
 
       assert log =~ "DispatchWorker received invalid job arguments"
