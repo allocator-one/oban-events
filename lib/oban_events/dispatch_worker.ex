@@ -86,12 +86,25 @@ defmodule ObanEvents.DispatchWorker do
 
         fail(job, event_name, handler_module, event_struct, reason)
 
+      # Oban's own results, passed through so a handler can wait and retry
+      # later without using up an attempt, or stop retrying for good
+      {:snooze, _period} = snooze ->
+        Logger.debug("Event snoozed: #{event_name} by #{inspect(handler_module)}")
+        snooze
+
+      {:cancel, reason} = cancel ->
+        Logger.warning(
+          "Event cancelled: #{event_name} by #{inspect(handler_module)}, reason: #{inspect(reason)}"
+        )
+
+        cancel
+
       other ->
         Logger.error(
           "Event handler returned unexpected value: #{inspect(other)} for #{event_name} by #{inspect(handler_module)}"
         )
 
-        # Anything other than :ok, {:ok, _} or {:error, _} is a failure, so a
+        # Anything else is a failure, so a
         # handler returning e.g. a bare :error is retried, not marked completed
         fail(job, event_name, handler_module, event_struct, {:unexpected_return, other})
     end

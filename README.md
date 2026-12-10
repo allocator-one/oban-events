@@ -174,7 +174,9 @@ end
 ```
 
 Return `:ok` or `{:ok, result}` when the work is done, and `{:error, reason}` to have Oban retry.
-Any other return value, such as a bare `:error`, is treated as a failure and retried too.
+You can also return Oban's own results: `{:snooze, seconds}` to run again later without using up
+an attempt, or `{:cancel, reason}` to stop without retrying. Any other return value, such as a
+bare `:error`, is treated as a failure and retried too.
 Data arrives with string keys, because Oban stores job arguments as JSON.
 
 **3. Emit** from the code that makes the change, inside its transaction:
