@@ -1,0 +1,27 @@
+version = 1
+
+[project]
+name = "oban-events"
+base_branch = "origin/main"
+github = "allocator-one/oban-events"
+
+[tools]
+erlang = "29.1.2"
+elixir = "1.20.5-otp-29"
+
+[[cache]]
+path = "deps"
+manifests = ["mix.exs", "mix.lock"]
+
+[[cache]]
+path = "_build"
+optional = true
+manifests = ["mix.exs", "mix.lock", ".tool-versions"]
+invalidate = ["*/lib/oban_events"]
+
+[[setup]]
+name = "Elixir deps"
+run = "mix local.hex --force && mix local.rebar --force && mix deps.get && MIX_ENV=test mix deps.compile"
+
+[session]
+prompt = ["This is an Elixir library with no server or database: tests run Oban in inline mode against a stub Repo. Run tests with `mix test`; CI also runs `mix format --check-formatted`, `mix credo --strict` and `mix dialyzer`."]
