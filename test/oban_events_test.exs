@@ -149,6 +149,12 @@ defmodule ObanEventsTest do
         TestEvents.emit(:event_name, "not a map")
       end
     end
+
+    test "raises on unknown options instead of ignoring them" do
+      assert_raise ArgumentError, ~r/unknown keys \[:correlation\]/, fn ->
+        TestEvents.emit(:investment_created, %{}, correlation: "abc")
+      end
+    end
   end
 
   describe "configuration" do

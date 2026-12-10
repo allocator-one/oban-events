@@ -213,6 +213,7 @@ an instance started as `{Oban, name: MyApp.Oban, ...}`. Without `:oban`, the def
 A handler written as `{Module, oban: [...]}` overrides these with any
 [`Oban.Job.new/2`](https://hexdocs.pm/oban/Oban.Job.html) option, including `scheduled_at`,
 `schedule_in`, `meta` and `unique`. The Oban instance itself is the same for every handler.
+Options must go under `oban:`: a handler written as `{Module, priority: 0}` fails the build.
 
 ### Event metadata
 
