@@ -11,9 +11,17 @@ jobs:
     name: Test (Elixir ${{matrix.elixir}} | OTP ${{matrix.otp}})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        elixir: ['1.18']
-        otp: ['27']
+        include:
+          # Oldest supported (mix.exs: elixir "~> 1.17")
+          - elixir: '1.17'
+            otp: '27'
+          # Newest; formatting and Credo only run here, since the formatter's
+          # output can differ between Elixir versions
+          - elixir: '1.20'
+            otp: '29'
+            lint: true
 
     steps:
       - uses: actions/checkout@v4
@@ -35,17 +43,20 @@ jobs:
         run: mix deps.get
 
       - name: Check formatting
+        if: matrix.lint
         run: mix format --check-formatted
 
       - name: Run Credo
+        if: matrix.lint
         run: mix credo --strict
 
+      # PLTs are tied to the Elixir/OTP version, so each matrix entry gets its own cache
       - name: Restore PLT cache
         uses: actions/cache@v3
         with:
           path: priv/plts
-          key: ${{ runner.os }}-plt-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-plt-
+          key: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-
 
       - name: Run Dialyzer
         run: mix dialyzer --format github

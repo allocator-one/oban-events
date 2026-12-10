@@ -1,6 +1,10 @@
 defmodule ObanEvents.DispatchWorkerTest do
   use ExUnit.Case, async: true
-  use Oban.Testing, repo: ObanEvents.Test.Repo
+
+  use Oban.Testing,
+    repo: ObanEvents.Test.Repo,
+    engine: Oban.Engines.Lite,
+    notifier: Oban.Notifiers.PG
 
   import ExUnit.CaptureLog
 
