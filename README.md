@@ -217,6 +217,12 @@ A handler written as `{Module, oban: [...]}` overrides these with any
 `schedule_in` or `meta`. The Oban instance itself is the same for every handler.
 Options must go under `oban:`: a handler written as `{Module, priority: 0}` fails the build.
 
+Job options are checked when your code compiles, the same way `Oban.Job.new/2` checks them, so a
+misspelled option such as `max_atempts`, or a value Oban rejects such as `priority: 12`, fails the
+build instead of the first `emit`. This applies both to `use ObanEvents` and to handler options.
+So do job options given outside `oban:` (`use ObanEvents, queue: :my_events`) and `worker` or
+`args`, which ObanEvents sets itself.
+
 `unique` is accepted but does not deduplicate events. ObanEvents inserts its jobs with
 `Oban.insert_all`, and Oban's open-source engines ignore `unique` there. The Smart engine in
 Oban Pro does honour it, but each job's args carry a new `event_id` and `idempotency_key`, so

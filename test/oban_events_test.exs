@@ -278,6 +278,65 @@ defmodule ObanEventsTest do
     end
   end
 
+  describe "compile-time checks of use options" do
+    defp compile_events(use_opts) do
+      Code.compile_string("""
+      defmodule ObanEventsTest.Compiled#{System.unique_integer([:positive])} do
+        use ObanEvents#{use_opts}
+        @events %{test_event: [ObanEventsTest.TestHandler]}
+      end
+      """)
+    end
+
+    test "rejects job options given outside :oban" do
+      assert_raise ArgumentError,
+                   ~r/unknown options \[:queue, :max_attempts\] for use ObanEvents.*oban: \{Oban, queue: :custom\}/,
+                   fn -> compile_events(", queue: :custom, max_attempts: 5") end
+    end
+
+    test "rejects options that aren't a keyword list" do
+      assert_raise ArgumentError,
+                   ~r/expected the options to use ObanEvents to be a keyword list, got: :foo$/,
+                   fn -> compile_events(", :foo") end
+    end
+
+    test "rejects nil, true and false as the Oban instance" do
+      for {source, got} <- [
+            {"nil", "nil"},
+            {"true", "true"},
+            {"false", "false"},
+            {"{nil, []}", "nil"}
+          ] do
+        assert_raise ArgumentError,
+                     ~r/expected :oban to be an Oban instance or \{instance, options\}, got: #{got}$/,
+                     fn -> compile_events(", oban: #{source}") end
+      end
+    end
+
+    test "rejects a misspelled Oban option" do
+      assert_raise ArgumentError,
+                   ~r/invalid options in :oban: unknown option :max_atempts provided/,
+                   fn -> compile_events(", oban: {Oban, max_atempts: 5}") end
+    end
+
+    test "rejects an invalid Oban option value" do
+      assert_raise ArgumentError,
+                   ~r/invalid options in :oban: priority must be less than 10/,
+                   fn -> compile_events(", oban: {Oban, priority: 12}") end
+    end
+
+    test "rejects :worker and :args, which ObanEvents sets itself" do
+      assert_raise ArgumentError,
+                   ~r/invalid options in :oban: \[:worker, :args\] are set by ObanEvents/,
+                   fn -> compile_events(", oban: {Oban, worker: Foo, args: %{}, worker: Bar}") end
+    end
+
+    test "accepts options Oban only takes when the job is built, such as schedule_in" do
+      assert [{_module, _bytecode}] =
+               compile_events(", oban: {Oban, schedule_in: 60, meta: %{\"a\" => 1}}")
+    end
+  end
+
   describe "handle_exhausted/4" do
     # Failing handler for testing exhausted callback
     defmodule FailingHandler do

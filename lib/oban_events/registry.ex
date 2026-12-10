@@ -230,6 +230,26 @@ defmodule ObanEvents.Registry do
           "handler options must be a keyword list with only an :oban key, such as " <>
             "{Module, oban: [priority: 0]}, found: #{inspect(invalid)}"
     end
+
+    validate_handler_oban_opts!(events, env)
+  end
+
+  # The Oban options themselves are checked the way Oban checks them when the
+  # job is built, so a typo such as max_atempts fails the build instead of
+  # the first emit
+  defp validate_handler_oban_opts!(events, env) do
+    invalid =
+      for {event, handlers} <- events,
+          {module, opts} <- handlers,
+          {:error, reason} <- [ObanEvents.DispatchWorker.validate_opts(opts[:oban] || [])],
+          do: "#{inspect(module)} in #{inspect(event)}: #{reason}"
+
+    if invalid != [] do
+      raise CompileError,
+        file: env.file,
+        line: env.line,
+        description: "invalid handler options in :oban: " <> Enum.join(invalid, "; ")
+    end
   end
 
   defp valid_handler_options?(opts) do

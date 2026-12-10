@@ -247,6 +247,32 @@ defmodule ObanEvents.RegistryTest do
                    end
     end
 
+    test "raises when handler :oban options have a misspelled Oban option" do
+      assert_raise CompileError,
+                   ~r/invalid handler options in :oban: SomeHandler in :user_created: unknown option :max_atempts provided/,
+                   fn ->
+                     Code.compile_string("""
+                     defmodule TestHandlerObanOptsTypo do
+                       use ObanEvents
+                       @events %{user_created: [{SomeHandler, oban: [max_atempts: 1]}]}
+                     end
+                     """)
+                   end
+    end
+
+    test "raises when handler :oban options set :worker" do
+      assert_raise CompileError,
+                   ~r/SomeHandler in :user_created: \[:worker\] are set by ObanEvents/,
+                   fn ->
+                     Code.compile_string("""
+                     defmodule TestHandlerObanOptsWorker do
+                       use ObanEvents
+                       @events %{user_created: [{SomeHandler, oban: [worker: OtherWorker]}]}
+                     end
+                     """)
+                   end
+    end
+
     test "compiles successfully with valid @events" do
       assert Code.compile_string("""
              defmodule TestValidHandlers do
