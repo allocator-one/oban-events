@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="316" viewBox="0 0 720 316" role="img" aria-label="Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation">
+<title>Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation</title>
+<style>.t{font-family:ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif} .m{font-family:ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace}</style>
+<defs><marker id="a-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9198A1"/></marker><marker id="a-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#B392F0"/></marker><marker id="a-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#F07A62"/></marker><marker id="a-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3FB950"/></marker></defs>
+<rect x="16" y="16" width="688" height="284" rx="10" fill="#231B36" stroke="#B392F0" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="32" y="42" class="m" fill="#B392F0" font-size="12" font-weight="600" text-anchor="start">correlation_id: 0193…c0d</text>
+<text x="688" y="42" class="t" fill="#9198A1" font-size="12" font-weight="400" text-anchor="end">one business operation, every event in it</text>
+<rect x="32" y="64" width="196" height="86" rx="10" fill="#151B23" stroke="#3D444D" stroke-width="1.5"/>
+<text x="46" y="90" class="m" fill="#E6EDF3" font-size="13" font-weight="600" text-anchor="start">:user_registered</text>
+<text x="46" y="114" class="m" fill="#9198A1" font-size="12" font-weight="400" text-anchor="start">event_id: …1111</text>
+<text x="46" y="134" class="m" fill="#B392F0" font-size="12" font-weight="400" text-anchor="start">causation_id: nil</text>
+<rect x="262" y="64" width="196" height="86" rx="10" fill="#151B23" stroke="#3D444D" stroke-width="1.5"/>
+<text x="276" y="90" class="m" fill="#E6EDF3" font-size="13" font-weight="600" text-anchor="start">:send_welcome_email</text>
+<text x="276" y="114" class="m" fill="#9198A1" font-size="12" font-weight="400" text-anchor="start">event_id: …2222</text>
+<text x="276" y="134" class="m" fill="#B392F0" font-size="12" font-weight="400" text-anchor="start">causation_id: …1111</text>
+<rect x="262" y="168" width="196" height="86" rx="10" fill="#151B23" stroke="#3D444D" stroke-width="1.5"/>
+<text x="276" y="194" class="m" fill="#E6EDF3" font-size="13" font-weight="600" text-anchor="start">:create_profile</text>
+<text x="276" y="218" class="m" fill="#9198A1" font-size="12" font-weight="400" text-anchor="start">event_id: …4444</text>
+<text x="276" y="238" class="m" fill="#B392F0" font-size="12" font-weight="400" text-anchor="start">causation_id: …1111</text>
+<rect x="492" y="64" width="196" height="86" rx="10" fill="#151B23" stroke="#3D444D" stroke-width="1.5"/>
+<text x="506" y="90" class="m" fill="#E6EDF3" font-size="13" font-weight="600" text-anchor="start">:email_delivered</text>
+<text x="506" y="114" class="m" fill="#9198A1" font-size="12" font-weight="400" text-anchor="start">event_id: …3333</text>
+<text x="506" y="134" class="m" fill="#B392F0" font-size="12" font-weight="400" text-anchor="start">causation_id: …2222</text>
+<path d="M228 107 H258" fill="none" stroke="#B392F0" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<path d="M130 150 C130 211 150 211 258 211" fill="none" stroke="#B392F0" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<path d="M458 107 H488" fill="none" stroke="#B392F0" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<text x="32" y="284" class="t" fill="#9198A1" font-size="12" font-weight="400" text-anchor="start">causation_id points at the event that caused this one</text>
+</svg>

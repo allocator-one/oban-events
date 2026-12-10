@@ -1,20 +1,125 @@
-# ObanEvents
+<p align="center">
+  <img alt="oban events" src="assets/wordmark.svg" width="420">
+</p>
 
-A lightweight, persistent event handling library for Elixir applications built on top of [Oban](https://github.com/sorentwo/oban).
+<p align="center">
+  Events that survive crashes, deploys and failing handlers, on the Oban you already run.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/allocator-one/oban-events/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/allocator-one/oban-events/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://hex.pm/packages/oban_events"><img alt="Hex version" src="https://img.shields.io/hexpm/v/oban_events?color=7C4DDB"></a>
+  <a href="https://hexdocs.pm/oban_events"><img alt="Documentation" src="https://img.shields.io/badge/docs-hexdocs-5A6474"></a>
+  <img alt="Elixir 1.17 or later" src="https://img.shields.io/badge/elixir-%E2%89%A5%201.17-5A6474">
+</p>
 
-- 🔒 **Persistent** - Handler jobs survive application restarts
-- 🔄 **Retryable** - Automatic retries on failure via Oban
-- ⚡ **Async** - Non-blocking event emission
-- 🔗 **Transactional** - Job creation works within database transactions
-- 📊 **Observable** - Track processing via Oban Web UI
-- ✅ **Validated** - Events are validated at compile time
-- 🎯 **Decoupled** - Event emitters don't know about handlers
+ObanEvents lets one part of your app say "a user signed up" and any number of other parts react
+to it: send the welcome email, update analytics, warm a cache. You emit the event in the same
+database transaction as the change it describes, and every handler becomes its own
+[Oban](https://github.com/oban-bg/oban) job. The event is saved with your data or not at all,
+and each handler runs, retries and fails on its own.
+
+There is no message broker to operate and no outbox table to build. If your app runs Oban, it
+already has everything ObanEvents needs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
+  <img alt="Emitting inside a transaction saves one Oban job per handler in the same commit as your write; after the commit, Oban runs each handler with its own options" src="assets/flow-light.svg">
+</picture>
+
+## Why ObanEvents
+
+### An event is never lost, and never sent for a change that didn't happen
+
+Reacting to a change usually means doing two things: saving the change, and telling the rest of
+the system about it. Done separately, one of them eventually happens without the other. Send a
+PubSub message or start a `Task` after the commit, and a crash or a deploy in between loses the
+event. Send it before the commit, and a rollback leaves the rest of the system reacting to a user
+who was never created.
+
+`emit/2` only inserts Oban jobs, so inside a transaction it is part of that transaction:
+
+```elixir
+Repo.transact(fn ->
+  with {:ok, user} <- Repo.insert(changeset),
+       {:ok, _jobs} <- Events.emit(:user_created, %{user_id: user.id, email: user.email}) do
+    {:ok, user}
+  end
+end)
+```
+
+If the insert fails, nothing is emitted. If the commit succeeds, the jobs are in the database
+next to the user, and Oban runs them even if the node restarts a second later.
+
+### Add a reaction without touching the code that caused it
+
+Which handlers run for which event is written down in one place. The code that emits
+`:user_created` does not know who listens, so adding a new reaction is one line here and a new
+module, with no change to `Accounts`:
+
+```elixir
+defmodule MyApp.Events do
+  use ObanEvents, oban: MyApp.Oban
+
+  @events %{
+    user_created: [MyApp.EmailHandler, MyApp.AnalyticsHandler, MyApp.CacheHandler],
+    order_placed: [MyApp.NotificationHandler]
+  }
+end
+```
+
+### A failing handler retries alone
+
+Each handler is a separate job. When the analytics service times out, only the analytics handler
+retries; the email has already gone and nothing is rolled back. A handler that is still failing
+after its last attempt reaches `handle_exhausted/4`, where you can alert someone or keep the
+event for later.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/retries-dark.svg">
+  <img alt="Each handler is its own Oban job: a failing handler retries alone, the others finish, and a handler that runs out of attempts reaches handle_exhausted/4" src="assets/retries-light.svg">
+</picture>
+
+### Every handler is an Oban job you can tune
+
+Because a handler is an ordinary Oban job, it takes any option `Oban.Job.new/2` does. Give the
+welcome email its own priority and more retries, move analytics to a slower queue, delay a
+reminder by a day:
+
+```elixir
+@events %{
+  user_created: [
+    {MyApp.EmailHandler, oban: [priority: 0, max_attempts: 5]},
+    {MyApp.AnalyticsHandler, oban: [queue: :analytics]},
+    {MyApp.ReminderHandler, oban: [schedule_in: {24, :hours}]}
+  ]
+}
+```
+
+The jobs show up in Oban Web, telemetry and your logs like every other job you run.
+
+### Trace any event back to what caused it
+
+Every event carries metadata for the questions you ask when something goes wrong. `event_id`
+identifies one emit, and passing it on as `causation_id` links the events a handler emits to the
+event that caused them. A `correlation_id` groups everything that happened in one business
+operation, and an `idempotency_key`, unique to each handler job, lets a handler that runs twice
+do its work once.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/chain-dark.svg">
+  <img alt="Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation" src="assets/chain-light.svg">
+</picture>
+
+### Mistakes surface before they reach production
+
+The `@events` map is checked when your code compiles: a missing map, a key that is not an atom or
+a handler that is not a module stops the build. Emitting an event that is not registered raises
+at once instead of being silently dropped.
 
 ## Installation
 
-Add `oban_events` to your list of dependencies in `mix.exs`:
+Add `oban_events` next to `oban` in `mix.exs`:
 
 ```elixir
 def deps do
@@ -25,798 +130,200 @@ def deps do
 end
 ```
 
-## Quick Start
+ObanEvents uses your existing Oban instance and repo. Jobs go to the `:oban_events` queue
+unless you say otherwise, so add it to your Oban config:
 
-### 1. Define Your Events
+```elixir
+config :my_app, Oban,
+  repo: MyApp.Repo,
+  queues: [default: 10, oban_events: 10]
+```
 
-Create a module that uses `ObanEvents`, pass your Oban instance and optional global job config (defaults: `queue: :oban_events`, `max_attempts: 3`, `priority: 2`), then define your events and handlers:
+## Quick start
+
+**1. Define your events** and the handlers that react to each one:
 
 ```elixir
 defmodule MyApp.Events do
   use ObanEvents,
-    oban: {MyApp.Oban, queue: :myapp_events, max_attempts: 3}
+    oban: {MyApp.Oban, queue: :oban_events, max_attempts: 3}
 
   @events %{
-    user_created: [
-      {MyApp.EmailHandler, oban: [priority: 0, max_attempts: 5, tags: ["critical"]]},
-      MyApp.AnalyticsHandler
-    ],
-    user_updated: [MyApp.CacheHandler],
-    order_placed: [MyApp.NotificationHandler]
+    user_created: [MyApp.EmailHandler, MyApp.AnalyticsHandler]
   }
 end
 ```
 
-### 2. Create Event Handlers
-
-Implement the `ObanEvents.Handler` behaviour. Handlers receive an `Event` struct with your data plus metadata:
+**2. Write a handler.** It gets the event name and an `Event` with your data and its metadata:
 
 ```elixir
 defmodule MyApp.EmailHandler do
   use ObanEvents.Handler
-
-  require Logger
 
   @impl true
   def handle_event(:user_created, %Event{data: data, idempotency_key: key}) do
-    %{"user_id" => user_id, "email" => email} = data
-
-    # Use idempotency_key for outbox pattern
-    case OutboxEmail.insert(%{
-      idempotency_key: key,
-      user_id: user_id,
-      email: email,
-      template: :welcome,
-      status: :pending
-    }, on_conflict: :nothing, conflict_target: :idempotency_key) do
-      {:ok, _} ->
-        Logger.info("Welcome email queued for #{email}")
-        :ok
-
-      {:error, _} ->
-        Logger.info("Welcome email already queued for #{email}")
-        :ok
-    end
+    MyApp.Mailer.deliver_welcome(data["email"], idempotency_key: key)
   end
 end
 ```
 
-### 3. Emit Events
+Return `:ok` or `{:ok, result}` when the work is done, and `{:error, reason}` to have Oban retry.
+Data arrives with string keys, because Oban stores job arguments as JSON.
 
-Emit events from your application code, preferably within transactions:
+**3. Emit** from the code that makes the change, inside its transaction:
 
 ```elixir
-defmodule MyApp.Accounts do
-  alias MyApp.{Repo, Events}
-
-  def create_user(attrs) do
-    Repo.transact(fn ->
-      with {:ok, user} <- Repo.insert(changeset),
-           {:ok, _jobs} <- Events.emit(:user_created, %{
-             user_id: user.id,
-             email: user.email
-           }) do
-        {:ok, user}
-      end
-    end)
+Repo.transact(fn ->
+  with {:ok, user} <- Repo.insert(changeset),
+       {:ok, _jobs} <- MyApp.Events.emit(:user_created, %{user_id: user.id, email: user.email}) do
+    {:ok, user}
   end
-end
+end)
 ```
 
-## How it works
+## Guide
 
-```mermaid
-flowchart TD
-    A[Business Logic] -->|1. emit event + data| B[Events.emit]
-    B -->|2. lookup handlers| C[Create Oban jobs]
-    C -->|3. persist dispatch jobs| D[Oban processes jobs]
-    D -->|4. dispatch| E[EmailHandler]
-    D -->|4. dispatch| F[AnalyticsHandler]
+### Job options
+
+`use ObanEvents` takes the Oban instance, alone or with defaults for every handler:
+
+```elixir
+use ObanEvents, oban: MyApp.Oban
+use ObanEvents, oban: {MyApp.Oban, queue: :my_events, max_attempts: 5, priority: 1, tags: ["myapp"]}
 ```
 
-## Event Metadata
+| Option | Default |
+|---|---|
+| `queue` | `:oban_events` |
+| `max_attempts` | `3` |
+| `priority` | `2` (0 to 9, lower runs first) |
+| `tags` | `[]` |
 
-Handlers receive an `ObanEvents.Event` struct containing your data plus metadata for deduplication, tracing, and correlation:
+A handler written as `{Module, oban: [...]}` overrides these with any
+[`Oban.Job.new/2`](https://hexdocs.pm/oban/Oban.Job.html) option, including `scheduled_at`,
+`schedule_in`, `meta` and `unique`. The Oban instance itself is the same for every handler.
+
+### Event metadata
 
 ```elixir
 %Event{
-  data: %{"user_id" => 123},                                    # Your event data
-  event_id: "01933b7e-8a3f-7f6f-9e42-6c8f3a0b2d1e",           # Unique per emit
-  idempotency_key: "01933b7e-9f2c-7a1b-8d4e-3c5f6a7b8c9d",    # Unique per job
-  causation_id: "01933b7e-7f4a-7c2d-9b3e-4d5f6a7b8c9d",       # Optional: parent event_id
-  correlation_id: "01933b7e-6e3b-7d5f-8c4e-5d6f7a8b9c0d"      # Optional: business operation grouping
+  data: %{"user_id" => 123},
+  event_id: "01933b7e-8a3f-7f6f-9e42-6c8f3a0b2d1e",
+  idempotency_key: "01933b7e-9f2c-7a1b-8d4e-3c5f6a7b8c9d",
+  causation_id: "01933b7e-7f4a-7c2d-9b3e-4d5f6a7b8c9d",
+  correlation_id: "01933b7e-6e3b-7d5f-8c4e-5d6f7a8b9c0d"
 }
 ```
 
-### Metadata Fields
-
-#### `event_id` - Emit Identifier
-- **Generated**: Once per `emit` call (UUIDv7)
-- **Shared**: All handlers for the same emit get the same `event_id`
-- **Use**: Track which emit created jobs, pass as `causation_id` in child emits
+| Field | Set by | Same for every handler? | Use it to |
+|---|---|---|---|
+| `data` | you | yes | carry the event's payload |
+| `event_id` | ObanEvents (UUIDv7) | yes | identify one emit; pass it on as `causation_id` |
+| `idempotency_key` | ObanEvents (UUIDv7) | no, one per handler job | make retries safe |
+| `causation_id` | you, optional | yes | link an event to the one that caused it |
+| `correlation_id` | you, optional | yes | group one business operation |
 
 ```elixir
 def handle_event(:user_created, %Event{event_id: id, data: data}) do
-  # Emit child events, linking them to parent
-  Events.emit(:send_welcome_email, data, causation_id: id)
-  Events.emit(:create_user_profile, data, causation_id: id)
+  MyApp.Events.emit(:send_welcome_email, data, causation_id: id)
 end
 ```
 
-#### `idempotency_key` - Job Deduplication
-- **Generated**: Unique per handler job (UUIDv7)
-- **Use**: Outbox pattern, prevent duplicate processing on retry
+### Writing handlers that are safe to retry
+
+Oban can run a job more than once: after a failure, a restart or a lost connection. Write each
+handler so that running it twice has the same effect as running it once. The usual tools:
+
+- **Upserts**: `Repo.insert(..., on_conflict: :nothing, conflict_target: :user_id)`.
+- **An outbox row keyed by `idempotency_key`** for calls to outside services: insert the row in
+  the handler, and let a separate worker deliver it.
+- **Passing `idempotency_key` on** to services that accept one, such as payment providers.
+- **Atomic updates** like `Repo.update_all(..., inc: [view_count: 1])` only where counting twice
+  is acceptable.
+
+Put everything a handler needs into the event, such as the old and new status, rather than
+reading it back from the database later, when it may have changed. Event data must be JSON
+serialisable: no structs that do not encode, PIDs, references or functions.
+
+### When a handler gives up
+
+When a handler returns `{:error, reason}` on its last attempt, ObanEvents logs a warning and
+calls `handle_exhausted/4` on your events module. Override it to alert someone or keep the event:
 
 ```elixir
-def handle_event(:send_email, %Event{idempotency_key: key, data: data}) do
-  # Atomic insert - if key exists, we already processed this
-  OutboxEmail.insert(%{
-    idempotency_key: key,
-    user_id: data["user_id"],
-    status: :pending
-  }, on_conflict: :nothing, conflict_target: :idempotency_key)
-end
-```
-
-#### `causation_id` - Event Chains (Optional)
-- **Provided**: User passes parent's `event_id` when emitting
-- **Use**: Build audit trails, understand "why did this happen?"
-
-```elixir
-# Event chain:
-user_registered
-  event_id: "01933b7e-1111-...", causation_id: nil
-  └─> send_welcome_email
-        event_id: "01933b7e-2222-...", causation_id: "01933b7e-1111-..."
-      └─> email_delivered
-            event_id: "01933b7e-3333-...", causation_id: "01933b7e-2222-..."
-```
-
-#### `correlation_id` - Business Operation Grouping (Optional)
-- **Provided**: User generates and passes to related emits
-- **Use**: Group all events from a single business operation
-
-```elixir
-# User upgrades subscription - many events happen
-correlation_id = UUIDv7.generate()
-
-Events.emit(:subscription_upgraded, data, correlation_id: correlation_id)
-Events.emit(:old_subscription_cancelled, data, correlation_id: correlation_id)
-Events.emit(:payment_processed, data, correlation_id: correlation_id)
-Events.emit(:invoice_generated, data, correlation_id: correlation_id)
-
-# In logs: filter by correlation_id to see all related events
-```
-
-### When to use what
-
-| Metadata | Always Auto-Generated | User Can Override | Primary Use Case |
-|----------|----------------------|-------------------|------------------|
-| `data` | No | Yes (required) | Your event payload |
-| `event_id` | Yes | No | Event causation tracking |
-| `idempotency_key` | Yes | No | Prevent duplicate processing |
-| `causation_id` | No | Yes (optional) | Build event chains |
-| `correlation_id` | No | Yes (optional) | Group business operations |
-
-## Configuration options
-
-### Global configuration
-
-Configure the Oban instance and default job options:
-
-```elixir
-defmodule MyApp.Events do
-  # Simple: just specify the Oban instance (uses all defaults)
-  use ObanEvents, oban: MyApp.Oban
-
-  # Or: specify Oban instance + custom options
-  use ObanEvents,
-    oban: {MyApp.Oban, queue: :my_events, max_attempts: 5, priority: 1, tags: ["myapp"]}
-
-  @events %{
-    # ...
-  }
-end
-```
-
-**Default Oban options:**
-- `queue`: `:oban_events`
-- `max_attempts`: `3`
-- `priority`: `2` (0-9, lower is higher priority)
-- `tags`: `[]`
-
-### Per-handler configuration
-
-Override global options for specific handlers using tuple syntax:
-
-```elixir
-@events %{
-  user_created: [
-    # Critical handler with higher priority and more retries
-    {MyApp.EmailHandler, oban: [priority: 0, max_attempts: 10, tags: ["critical", "email"]]},
-
-    # Low-priority handler in different queue
-    {MyApp.AnalyticsHandler, oban: [queue: :analytics, priority: 3]},
-
-    # Delayed handler - send reminder email after 24 hours
-    {MyApp.ReminderHandler, oban: [schedule_in: {24, :hours}]},
-
-    # Handler using all global defaults
-    MyApp.NotificationHandler
-  ]
-}
-```
-
-**Per-handler options:**
-
-Any [Oban.Job.new/2](https://hexdocs.pm/oban/Oban.Job.html) option can be passed under the `:oban` key. Common options:
-- `queue` - Override queue (atom)
-- `max_attempts` - Override retry count (integer)
-- `priority` - Override priority (0-9, lower is higher)
-- `tags` - Override tags (list of strings)
-- `scheduled_at` - Schedule for future execution (DateTime)
-- `schedule_in` - Delay execution (integer seconds or `{n, :unit}` tuple)
-- `meta` - Additional job metadata (map)
-- `unique` - Uniqueness constraints (keyword list)
-
-## API
-
-Your events module provides these functions:
-
-### `emit/2` and `emit/3`
-
-Emit an event to all registered handlers, with optional metadata in the third argument.
-
-```elixir
-@spec emit(atom(), map()) :: {:ok, [Oban.Job.t()]}
-@spec emit(atom(), map(), keyword()) :: {:ok, [Oban.Job.t()]}
-
-# Raises ArgumentError if event is not registered
-MyApp.Events.emit(:user_created, %{user_id: 123, email: "user@example.com"})
-MyApp.Events.emit(:user_created, %{user_id: 123}, correlation_id: UUIDv7.generate())
-```
-
-### `get_handlers!/1`
-
-Get all handlers registered for an event.
-
-```elixir
-@spec get_handlers!(atom()) :: [module()]
-
-MyApp.Events.get_handlers!(:user_created)
-# => [MyApp.EmailHandler, MyApp.AnalyticsHandler]
-```
-
-### `all_events/0`
-
-List all registered event names.
-
-```elixir
-@spec all_events() :: [atom()]
-
-MyApp.Events.all_events()
-# => [:user_created, :user_updated, :order_placed]
-```
-
-### `registered?/1`
-
-Check if an event is registered.
-
-```elixir
-@spec registered?(atom()) :: boolean()
-
-MyApp.Events.registered?(:user_created)
-# => true
-```
-
-## Handler implementation
-
-Handlers must implement the `handle_event/2` callback:
-
-```elixir
-defmodule MyApp.AnalyticsHandler do
-  use ObanEvents.Handler
-
-  @impl true
-  def handle_event(:user_created, %Event{data: data}) do
-    %{"user_id" => user_id} = data
-    MyApp.Analytics.track("User Created", user_id: user_id)
-    :ok
-  end
-
-  @impl true
-  def handle_event(:user_updated, %Event{data: data}) do
-    %{"user_id" => user_id, "changes" => changes} = data
-    MyApp.Analytics.track("User Updated", user_id: user_id, changes: changes)
-    :ok
-  end
-end
-```
-
-### Return values
-
-Handlers should return:
-
-- `:ok` - Event processed successfully
-- `{:ok, result}` - Event processed successfully with a result
-- `{:error, reason}` - Event processing failed (will trigger Oban retry)
-
-Handlers may also raise exceptions, which will trigger Oban's retry mechanism.
-
-## Best practices
-
-### 1. Always Use Transactions
-
-Emit events within transactions to ensure atomicity:
-
-```elixir
-Repo.transact(fn ->
-  with {:ok, user} <- Repo.insert(changeset),
-       {:ok, _jobs} <- Events.emit(:user_created, %{user_id: user.id}) do
-    {:ok, user}
-  end
-end)
-# If insert fails, emit never happens ✅
-# If emit fails, transaction rolls back ✅
-```
-
-### 2. Make Handlers Idempotent
-
-**Critical:** Handlers may be executed multiple times due to:
-- Oban retries on failure
-- Application restarts during processing
-- Infrastructure issues (database failover, network timeouts)
-
-Design handlers to be safe when run multiple times with the same event:
-
-```elixir
-# Example 1: Outbox pattern for external services (RECOMMENDED)
-def handle_event(:send_welcome_email, %Event{
-  data: data,
-  idempotency_key: key,
-  event_id: trace_id
-}) do
-  %{"user_id" => user_id, "email" => email} = data
-
-  # Write to outbox table with idempotency_key
-  # Separate worker processes the outbox
-  OutboxEmail.insert(%{
-    idempotency_key: key,          # Prevents duplicates on retry
-    trace_id: trace_id,             # For tracing/correlation
-    user_id: user_id,
-    email: email,
-    template: :welcome,
-    status: :pending
-  }, on_conflict: :nothing, conflict_target: :idempotency_key)
-
-  :ok
-end
-
-# Example 2: Database operations - use upserts
-def handle_event(:create_user_profile, %Event{data: data}) do
-  %{"user_id" => user_id} = data
-
-  %UserProfile{user_id: user_id}
-  |> Repo.insert(
-    on_conflict: :nothing,
-    conflict_target: :user_id
+def handle_exhausted(event_name, handler, %Event{} = event, error) do
+  Sentry.capture_message("Event handler gave up",
+    extra: %{event: event_name, handler: handler, event_id: event.event_id, error: error}
   )
-
-  :ok
-end
-
-# Example 3: Direct external API call (use event_id for tracing)
-# Note: Prefer outbox pattern for critical operations
-def handle_event(:track_analytics, %Event{
-  data: data,
-  event_id: trace_id,
-  idempotency_key: key
-}) do
-  # Pass event_id as trace/correlation ID to external service
-  AnalyticsAPI.track(
-    event: "user_signup",
-    properties: data,
-    trace_id: trace_id,           # Links logs across systems
-    idempotency_key: key          # Service can deduplicate
-  )
-
-  :ok
-end
-
-# Example 4: Multiple database changes - use Ecto.Multi
-def handle_event(:subscription_upgraded, %Event{data: data}) do
-  %{"user_id" => user_id, "new_plan" => new_plan, "old_plan" => old_plan} = data
-
-  # Use Ecto.Multi for multiple related operations
-  Multi.new()
-  |> Multi.run(:upgrade, fn _repo, _changes ->
-    Subscriptions.upgrade(user_id, new_plan)
-  end)
-  |> Multi.run(:credits, fn _repo, _changes ->
-    Credits.add_bonus(user_id, new_plan)
-  end)
-  |> Multi.insert(:audit, Audit.changeset(%{
-    user_id: user_id,
-    old_plan: old_plan,
-    new_plan: new_plan
-  }))
-  |> Repo.transaction()
-  |> case do
-    {:ok, _} -> :ok
-    {:error, _failed_operation, _failed_value, _changes} ->
-      {:error, :subscription_upgrade_failed}
-  end
-end
-
-# Example 5: Increment operations - use atomic updates
-def handle_event(:page_view, %Event{data: %{"page_id" => page_id}}) do
-  # Atomic operation - naturally idempotent
-  Repo.update_all(
-    from(p in Page, where: p.id == ^page_id),
-    inc: [view_count: 1]
-  )
-
-  :ok
 end
 ```
 
-### 3. Include All Necessary Data
+A handler that raises is retried by Oban as usual, but `handle_exhausted/4` is only called for
+`{:error, reason}`.
 
-Don't rely on database lookups for data that might change:
+### Renaming or removing a handler
 
-```elixir
-# Good: Include all data needed
-Events.emit(:status_changed, %{
-  record_id: record.id,
-  old_status: old_status,
-  new_status: record.status
-})
-
-# Bad: Handler has to query DB (old_status might be wrong)
-Events.emit(:status_changed, %{
-  record_id: record.id
-})
-```
-
-### 4. Use JSON-Serializable Data
-
-Event data must be JSON-serializable (no PIDs, refs, or functions):
+Queued jobs store the handler's module name. Before renaming a handler, keep a module with the
+old name that delegates to the new one until the old jobs have run; before removing one, keep a
+stub whose `handle_event/2` returns `:ok`. Both can go once Oban Web shows no jobs left for them.
 
 ```elixir
-# Good
-Events.emit(:user_created, %{
-  user_id: user.id,
-  email: user.email,
-  amount: Decimal.to_string(user.balance)
-})
-
-# Bad: Full struct is not reliably serializable
-Events.emit(:user_created, %{user: user})
-```
-
-### 5. Return Errors for Retriable Failures
-
-```elixir
-def handle_event(:send_notification, %Event{data: data}) do
-  case NotificationService.send(data) do
-    {:ok, _} -> :ok
-    {:error, :rate_limited} -> {:error, :rate_limited}  # Will retry
-    {:error, :invalid_data} -> :ok  # Don't retry invalid data
-  end
-end
-```
-
-### 6. Handle permanently failed jobs
-
-When a handler exhausts all retry attempts, you may want to take action like alerting, logging to a dead letter queue, or notifying administrators. Override `handle_exhausted/4` in your events module:
-
-```elixir
-defmodule MyApp.Events do
-  use ObanEvents, oban: MyApp.Oban
-
-  @events %{
-    user_created: [MyApp.EmailHandler]
-  }
-
-  # Called when a handler fails after max_attempts
-  def handle_exhausted(event_name, handler_module, event, error) do
-    # Log to your error tracking service
-    Sentry.capture_message("Event handler permanently failed",
-      extra: %{
-        event: event_name,
-        handler: handler_module,
-        event_id: event.event_id,
-        error: error
-      }
-    )
-
-    # Store in dead letter queue for manual review
-    DeadLetterQueue.insert(%{
-      event_name: event_name,
-      handler: handler_module,
-      event_data: event.data,
-      event_id: event.event_id,
-      error: inspect(error),
-      failed_at: DateTime.utc_now()
-    })
-
-    :ok
-  end
-end
-```
-
-**Default behavior:**
-
-If you don't override `handle_exhausted/4`, the worker will log a warning with the event details. This ensures failures are always logged even without custom handling.
-
-**The callback receives:**
-
-- `event_name` - The event that failed (atom)
-- `handler_module` - The handler that failed (module)
-- `event` - The full Event struct with all metadata
-- `error` - The error reason from the final attempt
-
-## Handler management
-
-### Renaming or removing handler modules
-
-Handler module names are serialized to the database as fully-qualified Elixir module atoms (e.g., `"Elixir.MyApp.EmailHandler"`). When you rename or remove a handler module, existing queued jobs will still reference the old module name and will fail when Oban tries to execute them.
-
-**Safe migration strategy:**
-
-Use a module alias/stub to maintain backward compatibility during the transition:
-
-**Example 1: Renaming a handler**
-
-```elixir
-# After renaming MyApp.EmailHandler to MyApp.Notifications.EmailHandler
-
-# 1. Create the new module with your desired name
-defmodule MyApp.Notifications.EmailHandler do
-  use ObanEvents.Handler
-
-  @impl true
-  def handle_event(:user_created, %Event{data: data}) do
-    # Your handler logic
-    :ok
-  end
-end
-
-# 2. Keep the old module as an alias
 defmodule MyApp.EmailHandler do
   @moduledoc false
-  defdelegate handle_event(event, event_struct), to: MyApp.Notifications.EmailHandler
-end
-
-# 3. Update your @events to use the new name
-defmodule MyApp.Events do
-  use ObanEvents
-
-  @events %{
-    user_created: [
-      MyApp.Notifications.EmailHandler  # New jobs use new name
-    ]
-  }
+  defdelegate handle_event(name, event), to: MyApp.Notifications.EmailHandler
 end
 ```
 
-**Example 2: Removing a handler**
+### Testing
+
+Test a handler on its own with `ObanEvents.Testing.build_event/2`:
 
 ```elixir
-# Removing MyApp.OldFeatureHandler
+import ObanEvents.Testing
 
-# 1. Remove from @events (new jobs won't be created)
-defmodule MyApp.Events do
-  use ObanEvents
-
-  @events %{
-    user_created: [
-      # MyApp.OldFeatureHandler removed
-      MyApp.EmailHandler
-    ]
-  }
-end
-
-# 2. Keep a stub module to handle old queued jobs gracefully
-defmodule MyApp.OldFeatureHandler do
-  use ObanEvents.Handler
-
-  @impl true
-  def handle_event(_event, _event_struct) do
-    # Either process gracefully or just return :ok to discard
-    :ok
-  end
+test "sends the welcome email" do
+  event = build_event(%{"user_id" => 123, "email" => "ann@example.com"})
+  assert :ok = MyApp.EmailHandler.handle_event(:user_created, event)
 end
 ```
 
-**How this works:**
-
-1. **Existing queued jobs** continue to work (either delegated or gracefully handled)
-2. **New jobs** use the updated handler list
-3. **Zero downtime** - no jobs fail during the transition
-
-**Cleanup:**
-
-After all old jobs have processed (check Oban Web UI), you can safely remove the alias/stub module. This typically takes as long as your retry window (default: a few hours with exponential backoff).
-
-## Testing
-
-### Testing event emission
+Check that code emits an event with `Oban.Testing`:
 
 ```elixir
-use Oban.Testing, repo: MyApp.Repo
-
-test "emits user_created event" do
-  {:ok, user} = Accounts.create_user(%{email: "test@example.com"})
-
-  assert_enqueued(
-    worker: ObanEvents.DispatchWorker,
-    args: %{
-      "event_name" => "user_created",
-      "handler_module" => "Elixir.MyApp.EmailHandler",
-      "data" => %{"user_id" => user.id}
-    }
-  )
-end
+assert_enqueued(
+  worker: ObanEvents.DispatchWorker,
+  args: %{"event_name" => "user_created", "handler_module" => "Elixir.MyApp.EmailHandler"}
+)
 ```
 
-### Testing handlers
+Or run Oban with `testing: :inline` to execute handlers as soon as they are emitted.
 
-Use `ObanEvents.Testing` to easily create Event structs for testing:
+### API
 
-```elixir
-defmodule MyApp.EmailHandlerTest do
-  use ExUnit.Case
-  import ObanEvents.Testing
+Every events module gets:
 
-  test "sends welcome email" do
-    event = build_event(%{"user_id" => 123, "email" => "test@example.com"})
+| Function | Returns |
+|---|---|
+| `emit(event, data, opts \\ [])` | `{:ok, [Oban.Job.t()]}`; raises `ArgumentError` for an unregistered event |
+| `get_handlers!(event)` | the handlers registered for `event` |
+| `all_events()` | every registered event name |
+| `registered?(event)` | `true` or `false` |
 
-    assert :ok = MyApp.EmailHandler.handle_event(:user_created, event)
-    assert_email_sent(to: "test@example.com", subject: "Welcome!")
-  end
+### Troubleshooting
 
-  test "with custom metadata" do
-    event = build_event(
-      %{"user_id" => 123},
-      causation_id: "parent-event-id",
-      correlation_id: "test-correlation"
-    )
-
-    assert :ok = MyApp.EmailHandler.handle_event(:user_created, event)
-  end
-end
-```
-
-### Testing with Oban inline mode
-
-For integration tests, configure Oban to execute jobs inline:
-
-```elixir
-# config/test.exs
-config :my_app, Oban,
-  testing: :inline,
-  queues: false,
-  plugins: false
-
-# In test
-test "creates user and sends email" do
-  {:ok, user} = Accounts.create_user(%{email: "test@example.com"})
-
-  # Email sent immediately in test mode
-  assert_email_sent(to: "test@example.com")
-end
-```
-
-## Observability
-
-### Oban Web UI
-
-View event processing history, errors, and retries:
-
-```elixir
-# In router.ex (development only)
-import Phoenix.LiveDashboard.Router
-
-scope "/dev" do
-  pipe_through :browser
-  live_dashboard "/dashboard", metrics: MyAppWeb.Telemetry
-
-  forward "/oban", Oban.Web.Router
-end
-```
-
-### Logging
-
-ObanEvents logs successful event processing at debug level and failures at error level:
-
-```
-[debug] Processing event: user_created with handler: MyApp.EmailHandler
-[debug] Event processed successfully: user_created by MyApp.EmailHandler
-[error] Event handler failed: user_created by MyApp.EmailHandler, error: :network_timeout
-```
-
-To enable debug logs at runtime use:
-
-```elixir
-iex> Logger.configure(level: :debug)
-```
-
-## Troubleshooting
-
-### Events not processing
-
-**Check Oban queue configuration:**
-
-```elixir
-# config/config.exs
-config :my_app, Oban,
-  repo: MyApp.Repo,
-  queues: [
-    events: 10  # Make sure your queue is configured
-  ]
-```
-
-**Check job status in database:**
-
-```sql
-SELECT * FROM oban_jobs
-WHERE queue = 'events'
-ORDER BY inserted_at DESC
-LIMIT 10;
-```
-
-### Events not emitted
-
-**Verify event is registered:**
-
-```elixir
-iex> MyApp.Events.registered?(:user_created)
-true
-
-iex> MyApp.Events.all_events()
-[:user_created, :user_updated, ...]
-```
-
-**Check transaction succeeded:**
-
-Add logging to verify the transaction completes:
-
-```elixir
-Repo.transact(fn ->
-  with {:ok, user} <- Repo.insert(changeset),
-       {:ok, jobs} <- Events.emit(:user_created, data) do
-    Logger.info("Emitted #{length(jobs)} jobs")
-    {:ok, user}
-  end
-end)
-```
-
-### Handler failures
-
-**View errors in Oban Web UI** at `/dev/oban`
-
-**Check application logs** for handler errors
-
-**Manually retry failed job:**
-
-```elixir
-iex> job = Oban.Job |> Repo.get(job_id)
-iex> Oban.retry_job(job)
-```
-
-## Examples
-
-See the repository test suite for complete examples of:
-- Event emission
-- Handler implementation
-- Transaction behavior
-- Testing patterns
+- **Nothing runs.** Check that the queue your handlers use (`:oban_events` by default) is in
+  your Oban `queues` config.
+- **Nothing is emitted.** Check `MyApp.Events.registered?(:user_created)`, and that the
+  transaction around `emit` committed.
+- **A handler keeps failing.** Its errors are logged and visible in Oban Web; set
+  `Logger.configure(level: :debug)` to see every event as it is processed.
 
 ## Disclaimer
 
 ObanEvents is an independent, community-built library and is not an official Oban project.
 
-## Credits
+Built on [Oban](https://github.com/oban-bg/oban) by Parker Selbert.
 
-Built with [Oban](https://github.com/sorentwo/oban) by Parker Selbert.
+## License
+
+MIT. See [LICENSE](https://github.com/allocator-one/oban-events/blob/main/LICENSE).

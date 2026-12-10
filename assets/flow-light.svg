@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="300" viewBox="0 0 720 300" role="img" aria-label="Emitting inside a transaction saves one Oban job per handler in the same commit as your write; after the commit, Oban runs each handler with its own options">
+<title>Emitting inside a transaction saves one Oban job per handler in the same commit as your write; after the commit, Oban runs each handler with its own options</title>
+<style>.t{font-family:ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif} .m{font-family:ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace}</style>
+<defs><marker id="a-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#59636E"/></marker><marker id="a-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7C4DDB"/></marker><marker id="a-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#C4432B"/></marker><marker id="a-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1A7F37"/></marker></defs>
+<text x="18" y="28" class="t" fill="#59636E" font-size="11" font-weight="600" text-anchor="start" letter-spacing="0.6">IN YOUR TRANSACTION</text>
+<text x="318" y="28" class="t" fill="#59636E" font-size="11" font-weight="600" text-anchor="start" letter-spacing="0.6">ONE COMMIT</text>
+<text x="470" y="28" class="t" fill="#59636E" font-size="11" font-weight="600" text-anchor="start" letter-spacing="0.6">THEN OBAN RUNS EACH HANDLER</text>
+<rect x="16" y="44" width="270" height="220" rx="10" fill="#F3EEFC" stroke="#7C4DDB" stroke-width="1.8" stroke-dasharray="6 5"/>
+<text x="32" y="70" class="m" fill="#7C4DDB" font-size="12" font-weight="600" text-anchor="start">Repo.transact(fn -&gt; … end)</text>
+<rect x="30" y="88" width="242" height="56" rx="10" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="44" y="112" class="m" fill="#1F2328" font-size="12" font-weight="400" text-anchor="start">Repo.insert(changeset)</text>
+<text x="44" y="131" class="t" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">your write</text>
+<rect x="30" y="160" width="242" height="56" rx="10" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="44" y="184" class="m" fill="#1F2328" font-size="12" font-weight="400" text-anchor="start">Events.emit(:user_created, …)</text>
+<text x="44" y="203" class="t" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">one job per handler</text>
+<text x="32" y="250" class="t" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">both are saved, or neither is</text>
+<path d="M286 154 H314" fill="none" stroke="#7C4DDB" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<path d="M318 113 A61.0 9 0 0 1 440 113 V203 A61.0 9 0 0 1 318 203 Z" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/><path d="M318 113 A61.0 9 0 0 0 440 113" fill="none" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="379" y="150" class="t" fill="#1F2328" font-size="14" font-weight="600" text-anchor="middle">Database</text>
+<text x="379" y="170" class="m" fill="#59636E" font-size="12" font-weight="400" text-anchor="middle">users</text>
+<text x="379" y="188" class="m" fill="#59636E" font-size="12" font-weight="400" text-anchor="middle">oban_jobs ×3</text>
+<rect x="470" y="44" width="234" height="64" rx="10" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="486" y="71" class="t" fill="#1F2328" font-size="14" font-weight="600" text-anchor="start">EmailHandler</text>
+<text x="486" y="91" class="m" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">priority: 0</text>
+<circle cx="682" cy="76" r="11" fill="#E9F6EC" stroke="#1A7F37" stroke-width="1.5"/><path d="M677 76 L680.5 80 L687.5 72" fill="none" stroke="#1A7F37" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M440 158 C456 158 452 76 466 76" fill="none" stroke="#7C4DDB" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<rect x="470" y="120" width="234" height="64" rx="10" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="486" y="147" class="t" fill="#1F2328" font-size="14" font-weight="600" text-anchor="start">AnalyticsHandler</text>
+<text x="486" y="167" class="m" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">queue: :analytics</text>
+<circle cx="682" cy="152" r="11" fill="#E9F6EC" stroke="#1A7F37" stroke-width="1.5"/><path d="M677 152 L680.5 156 L687.5 148" fill="none" stroke="#1A7F37" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M440 158 C456 158 452 152 466 152" fill="none" stroke="#7C4DDB" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<rect x="470" y="196" width="234" height="64" rx="10" fill="#F6F8FA" stroke="#D1D9E0" stroke-width="1.5"/>
+<text x="486" y="223" class="t" fill="#1F2328" font-size="14" font-weight="600" text-anchor="start">CacheHandler</text>
+<text x="486" y="243" class="m" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">the defaults</text>
+<circle cx="682" cy="228" r="11" fill="#E9F6EC" stroke="#1A7F37" stroke-width="1.5"/><path d="M677 228 L680.5 232 L687.5 224" fill="none" stroke="#1A7F37" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M440 158 C456 158 452 228 466 228" fill="none" stroke="#7C4DDB" stroke-width="1.6" stroke-linecap="round" marker-end="url(#a-acc)"/>
+<text x="470" y="284" class="t" fill="#59636E" font-size="12" font-weight="400" text-anchor="start">each runs, retries and fails on its own</text>
+</svg>
