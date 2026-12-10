@@ -14,15 +14,40 @@ defmodule ObanEventsTest do
     def handle_event(_event, %Event{}), do: :ok
   end
 
+  # Handlers that send the Event they receive to the test process, which is
+  # where Oban's inline mode runs the job
+  defmodule ReportingHandler do
+    @moduledoc false
+    use ObanEvents.Handler
+
+    @impl true
+    def handle_event(event_name, %Event{} = event) do
+      send(self(), {:handled, __MODULE__, event_name, event})
+      :ok
+    end
+  end
+
+  defmodule SecondReportingHandler do
+    @moduledoc false
+    use ObanEvents.Handler
+
+    @impl true
+    def handle_event(event_name, %Event{} = event) do
+      send(self(), {:handled, __MODULE__, event_name, event})
+      :ok
+    end
+  end
+
   # Test events module with handlers registered (uses defaults)
   defmodule TestEvents do
     @moduledoc false
     use ObanEvents
 
-    alias ObanEventsTest.TestHandler
+    alias ObanEventsTest.{ReportingHandler, SecondReportingHandler, TestHandler}
 
     @events %{
       investment_status_changed: [TestHandler],
+      investment_reported: [ReportingHandler, SecondReportingHandler],
       investment_created: [TestHandler],
       investment_cancelled: [],
       portfolio_company_added: [],
@@ -106,15 +131,45 @@ defmodule ObanEventsTest do
       assert job.args["data"] == event_data
     end
 
-    test "creates multiple jobs when multiple handlers are registered" do
-      event_data = %{
-        "investment_id" => Ecto.UUID.generate(),
-        "account_id" => Ecto.UUID.generate()
-      }
+    test "creates one job per handler, sharing the event_id but not the idempotency_key" do
+      event_data = %{"investment_id" => Ecto.UUID.generate()}
 
-      # investment_created has one handler currently
-      assert {:ok, jobs} = TestEvents.emit(:investment_created, event_data)
-      assert length(jobs) == 1
+      assert {:ok, [job1, job2]} = TestEvents.emit(:investment_reported, event_data)
+      assert job1.args["handler_module"] == "Elixir.ObanEventsTest.ReportingHandler"
+      assert job2.args["handler_module"] == "Elixir.ObanEventsTest.SecondReportingHandler"
+      assert job1.state == "completed"
+      assert job2.state == "completed"
+
+      assert_received {:handled, ReportingHandler, :investment_reported, event1}
+      assert_received {:handled, SecondReportingHandler, :investment_reported, event2}
+
+      assert event1.data == event_data
+      assert event2.data == event_data
+      assert event1.event_id == event2.event_id
+      assert event1.idempotency_key != event2.idempotency_key
+      assert event1.causation_id == nil
+      assert event1.correlation_id == nil
+    end
+
+    test "passes causation_id and correlation_id to every handler's Event" do
+      assert {:ok, [_job1, _job2]} =
+               TestEvents.emit(:investment_reported, %{},
+                 causation_id: "parent-event-id",
+                 correlation_id: "operation-id"
+               )
+
+      assert_received {:handled, ReportingHandler, _, event1}
+      assert_received {:handled, SecondReportingHandler, _, event2}
+
+      for event <- [event1, event2] do
+        assert event.causation_id == "parent-event-id"
+        assert event.correlation_id == "operation-id"
+      end
+    end
+
+    test "returns {:ok, []} and inserts nothing for an event with no handlers" do
+      assert {:ok, []} = TestEvents.emit(:investment_cancelled, %{"test" => "data"})
+      refute_received {:handled, _, _, _}
     end
 
     test "raises ArgumentError for unregistered events" do
@@ -263,18 +318,23 @@ defmodule ObanEventsTest do
         }
       end
 
-      {:ok, [job]} = EventsWithExtraOpts.emit(:delayed_event, %{"test" => "data"})
+      # Inline mode runs every job at once and sets scheduled_at to the current
+      # time, so store the job instead and check the delay it was given
+      job =
+        Oban.Testing.with_testing_mode(:manual, fn ->
+          {:ok, [job]} = EventsWithExtraOpts.emit(:delayed_event, %{"test" => "data"})
+          job
+        end)
 
       # Verify core options work
       assert job.queue == "default"
 
-      # Verify per-handler options override global options
-      # Per-handler meta should override global meta
+      # Per-handler meta overrides global meta
       assert job.meta == %{"source" => "test"}
 
-      # schedule_in was applied (job should be scheduled, not immediate)
-      # In test mode with inline execution, this still creates a scheduled_at
-      assert job.scheduled_at != nil
+      # schedule_in was applied: the job waits about a minute instead of running
+      assert job.state == "scheduled"
+      assert_in_delta DateTime.diff(job.scheduled_at, DateTime.utc_now()), 60, 5
     end
   end
 
