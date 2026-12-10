@@ -127,7 +127,10 @@ defmodule ObanEvents do
   - `event_name` - The event that was being processed
   - `handler_module` - The handler that failed
   - `event` - The Event struct with all metadata
-  - `error` - The error reason from the last attempt
+  - `error` - What went wrong on the last attempt: the `reason` from
+    `{:error, reason}`, `{:unexpected_return, value}` for any other return
+    value, or the exception if the handler raised. A throw or exit is
+    wrapped in `Oban.CrashError`
 
   ## Examples
 

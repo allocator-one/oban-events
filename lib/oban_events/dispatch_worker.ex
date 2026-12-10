@@ -67,7 +67,7 @@ defmodule ObanEvents.DispatchWorker do
 
     Logger.debug("Processing event: #{event_name} with handler: #{inspect(handler_module)}")
 
-    case handler_module.handle_event(event_name, event_struct) do
+    case call_handler(job, event_name, handler_module, event_struct) do
       :ok ->
         Logger.debug("Event processed successfully: #{event_name} by #{inspect(handler_module)}")
         :ok
@@ -121,10 +121,35 @@ defmodule ObanEvents.DispatchWorker do
      "Invalid job arguments: expected event_name, handler_module, data, event_id and idempotency_key"}
   end
 
+  # Runs the handler. If it raises, throws or exits on the last attempt,
+  # handle_exhausted/4 is called before the crash is re-raised, so Oban still
+  # records the error and discards the job as usual. Throws and exits are
+  # wrapped in Oban.CrashError, as Oban does, so the error is an exception
+  defp call_handler(job, event_name, handler_module, event_struct) do
+    handler_module.handle_event(event_name, event_struct)
+  rescue
+    exception ->
+      if last_attempt?(job) do
+        handle_exhausted(job.args, event_name, handler_module, event_struct, exception, job)
+      end
+
+      reraise exception, __STACKTRACE__
+  catch
+    kind, reason ->
+      if last_attempt?(job) do
+        error = Oban.CrashError.exception({kind, reason, __STACKTRACE__})
+        handle_exhausted(job.args, event_name, handler_module, event_struct, error, job)
+      end
+
+      :erlang.raise(kind, reason, __STACKTRACE__)
+  end
+
+  defp last_attempt?(job), do: job.attempt >= job.max_attempts
+
   # Returns an error so Oban retries the job, or discards it on the last
   # attempt, in which case the events module's handle_exhausted/4 is called
   defp fail(job, event_name, handler_module, event_struct, reason) do
-    if job.attempt >= job.max_attempts do
+    if last_attempt?(job) do
       handle_exhausted(job.args, event_name, handler_module, event_struct, reason, job)
     end
 

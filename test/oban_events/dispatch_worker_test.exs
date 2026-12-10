@@ -160,6 +160,28 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert_received {:handler_called, :test_event, %{"action" => "unexpected"}}
     end
 
+    test "re-raises a crash without calling handle_exhausted/4 before the last attempt" do
+      log =
+        capture_log(fn ->
+          assert_raise RuntimeError, "Test exception", fn ->
+            perform_job(DispatchWorker, job_args("raise"), attempt: 1, max_attempts: 3)
+          end
+        end)
+
+      refute log =~ "exhausted all retry attempts"
+    end
+
+    test "calls handle_exhausted/4 before re-raising a crash on the last attempt" do
+      log =
+        capture_log(fn ->
+          assert_raise RuntimeError, "Test exception", fn ->
+            perform_job(DispatchWorker, job_args("raise"), attempt: 3, max_attempts: 3)
+          end
+        end)
+
+      assert log =~ "exhausted all retry attempts"
+    end
+
     test "passes a {:snooze, period} result through to Oban" do
       assert {:snooze, 30} = perform_job(DispatchWorker, job_args("snooze"))
     end
