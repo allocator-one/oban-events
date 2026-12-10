@@ -198,6 +198,10 @@ use ObanEvents, oban: MyApp.Oban
 use ObanEvents, oban: {MyApp.Oban, queue: :my_events, max_attempts: 5, priority: 1, tags: ["myapp"]}
 ```
 
+`MyApp.Oban` is the instance's name: a module defined with `use Oban`, or the `:name` you gave
+an instance started as `{Oban, name: MyApp.Oban, ...}`. Without `:oban`, the default instance
+`Oban` is used.
+
 | Option | Default |
 |---|---|
 | `queue` | `:oban_events` |
