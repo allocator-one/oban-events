@@ -62,6 +62,9 @@ defmodule ObanEvents do
     - Just the instance: `oban: MyApp.Oban` (uses all defaults)
     - Tuple with options: `oban: {MyApp.Oban, queue: :custom, max_attempts: 5, priority: 1, tags: ["myapp"]}`
 
+  The options are evaluated in your module, so they can come from module
+  attributes or function calls: `oban: {MyApp.Oban, @oban_opts}`.
+
   Default Oban options:
   - `queue`: `:oban_events`
   - `max_attempts`: `3`
@@ -124,34 +127,50 @@ defmodule ObanEvents do
   """
   @callback registered?(atom()) :: boolean()
 
-  defmacro __using__(opts) do
-    # Parse oban option - can be:
-    # - atom (just module): oban: MyApp.Oban
-    # - tuple with config: oban: {MyApp.Oban, queue: :custom, ...}
-    {oban_module, oban_opts} =
+  @default_oban_opts [queue: :oban_events, max_attempts: 3, priority: 2, tags: []]
+
+  # Turns the options given to `use ObanEvents` into the Oban instance and the
+  # global job options. `:oban` can be an instance, `oban: MyApp.Oban`, or an
+  # instance with options, `oban: {MyApp.Oban, queue: :custom, ...}`
+  @doc false
+  @spec __oban_config__(keyword()) :: {atom(), keyword()}
+  def __oban_config__(opts) do
+    {instance, oban_opts} =
       case Keyword.get(opts, :oban, Oban) do
-        {module, config} when is_list(config) -> {module, config}
-        module -> {module, []}
+        {instance, oban_opts} when is_atom(instance) and is_list(oban_opts) ->
+          {instance, oban_opts}
+
+        instance when is_atom(instance) ->
+          {instance, []}
+
+        other ->
+          raise ArgumentError,
+                "expected :oban to be an Oban instance or {instance, options}, got: " <>
+                  inspect(other)
       end
 
-    # Set defaults for core options, then merge with user opts
-    default_opts = [
-      queue: :oban_events,
-      max_attempts: 3,
-      priority: 2,
-      tags: []
-    ]
+    unless Keyword.keyword?(oban_opts) do
+      raise ArgumentError,
+            "expected the options in :oban to be a keyword list, got: #{inspect(oban_opts)}"
+    end
 
-    global_oban_opts = Keyword.merge(default_opts, oban_opts)
+    {instance, Keyword.merge(@default_oban_opts, oban_opts)}
+  end
 
+  defmacro __using__(opts) do
     quote do
       use ObanEvents.Registry
 
+      # The options are evaluated here, in the module being compiled, rather
+      # than read from their source code in the macro, so module attributes
+      # and other expressions work: `use ObanEvents, oban: {MyApp.Oban, @opts}`
+      {oban_instance, oban_global_opts} = ObanEvents.__oban_config__(unquote(opts))
+
       # Oban instance (cannot be overridden per-handler)
-      @oban_instance unquote(oban_module)
+      @oban_instance oban_instance
 
       # Global Oban job defaults (can be overridden per-handler)
-      @oban_global_opts unquote(global_oban_opts)
+      @oban_global_opts oban_global_opts
 
       @doc """
       Called when an event handler exhausts all retry attempts.
