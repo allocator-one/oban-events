@@ -116,7 +116,9 @@ defmodule ObanEvents.DispatchWorker do
       "DispatchWorker received invalid job arguments: job_id=#{job.id}, args=#{inspect(args)}"
     )
 
-    {:error, "Invalid job arguments: missing event_name, handler_module, or data"}
+    # Retrying cannot fix the arguments, so cancel instead of failing
+    {:cancel,
+     "Invalid job arguments: expected event_name, handler_module, data, event_id and idempotency_key"}
   end
 
   # Returns an error so Oban retries the job, or discards it on the last
