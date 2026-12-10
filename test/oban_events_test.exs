@@ -460,5 +460,41 @@ defmodule ObanEventsTest do
       # Should log error about failed callback
       assert log =~ "Failed to call custom handle_exhausted/4"
     end
+
+    test "handles handle_exhausted/4 that throws or exits" do
+      defmodule EventsWithThrowingExhausted do
+        @moduledoc false
+        use ObanEvents, oban: {Oban, max_attempts: 1}
+
+        @events %{failing_event: [ObanEventsTest.FailingHandler]}
+
+        def handle_exhausted(_event_name, _handler_module, _event, _error),
+          do: throw(:exhausted_threw)
+      end
+
+      defmodule EventsWithExitingExhausted do
+        @moduledoc false
+        use ObanEvents, oban: {Oban, max_attempts: 1}
+
+        @events %{failing_event: [ObanEventsTest.FailingHandler]}
+
+        def handle_exhausted(_event_name, _handler_module, _event, _error),
+          do: exit(:exhausted_exited)
+      end
+
+      for {events_module, logged} <- [
+            {EventsWithThrowingExhausted, "(throw) :exhausted_threw"},
+            {EventsWithExitingExhausted, "(exit) :exhausted_exited"}
+          ] do
+        log =
+          capture_log(fn ->
+            assert {:ok, [job]} = events_module.emit(:failing_event, %{"test" => "data"})
+            assert job.state == "discarded"
+          end)
+
+        assert log =~ "Failed to call custom handle_exhausted/4"
+        assert log =~ logged
+      end
+    end
   end
 end

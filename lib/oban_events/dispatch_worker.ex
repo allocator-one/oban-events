@@ -172,13 +172,16 @@ defmodule ObanEvents.DispatchWorker do
     # Call custom handler from events module
     module_string = args["events_module"]
 
+    # Catch throws and exits as well as raises, so a crashing override can
+    # neither replace the handler's error nor stop the job from being failed
     try do
       events_module = String.to_existing_atom(module_string)
       events_module.handle_exhausted(event_name, handler_module, event_struct, error)
-    rescue
-      e ->
+    catch
+      kind, reason ->
         Logger.error(
-          "Failed to call custom handle_exhausted/4: #{inspect(e)}. " <>
+          "Failed to call custom handle_exhausted/4: " <>
+            Exception.format(kind, reason, __STACKTRACE__) <>
             "Ensure #{module_string}.handle_exhausted/4 is defined correctly."
         )
 
