@@ -32,6 +32,10 @@ defmodule ObanEvents.Handler do
   - `:ok` - Event processed successfully
   - `{:ok, result}` - Event processed successfully with a result
   - `{:error, reason}` - Event processing failed (will trigger Oban retry)
+  - `{:snooze, period}` - Run the job again after `period` seconds (or a
+    period such as `{5, :minutes}`), as Oban's `{:snooze, period}` does
+  - `{:cancel, reason}` - Stop for good: Oban cancels the job without
+    retrying it, and `handle_exhausted/4` is not called
 
   Any other return value, such as a bare `:error`, also counts as a failure:
   the job is retried, and on its last attempt `handle_exhausted/4` receives
@@ -81,9 +85,15 @@ defmodule ObanEvents.Handler do
 
   - `:ok` | `{:ok, any()}` - Success
   - `{:error, any()}` - Failure (will trigger retry)
+  - `{:snooze, period}` - Retry after a delay
+  - `{:cancel, any()}` - Cancel the job without retrying
   """
   @callback handle_event(event_name :: atom(), event :: Event.t()) ::
-              :ok | {:ok, any()} | {:error, any()}
+              :ok
+              | {:ok, any()}
+              | {:error, any()}
+              | {:snooze, pos_integer() | {pos_integer(), atom()}}
+              | {:cancel, any()}
 
   @doc false
   defmacro __using__(_opts) do

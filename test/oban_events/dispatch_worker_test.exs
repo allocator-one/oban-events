@@ -39,6 +39,11 @@ defmodule ObanEvents.DispatchWorkerTest do
       :unexpected_return_value
     end
 
+    def handle_event(:test_event, %Event{data: %{"action" => "snooze"}}), do: {:snooze, 30}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "cancel"}}),
+      do: {:cancel, :no_longer_needed}
+
     def handle_event(:test_event, %Event{data: %{"action" => "bare_error"}}) do
       send(self(), {:handler_called, :test_event, %{"action" => "bare_error"}})
       :error
@@ -155,6 +160,19 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert_received {:handler_called, :test_event, %{"action" => "unexpected"}}
     end
 
+    test "passes a {:snooze, period} result through to Oban" do
+      assert {:snooze, 30} = perform_job(DispatchWorker, job_args("snooze"))
+    end
+
+    test "passes a {:cancel, reason} result through to Oban" do
+      log =
+        capture_log(fn ->
+          assert {:cancel, :no_longer_needed} = perform_job(DispatchWorker, job_args("cancel"))
+        end)
+
+      assert log =~ "Event cancelled: test_event"
+    end
+
     test "treats a bare :error return as a failure" do
       job_args = %{
         "event_name" => "test_event",
@@ -234,5 +252,15 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert changeset.changes.priority == 0
       assert changeset.changes.max_attempts == 5
     end
+  end
+
+  defp job_args(action) do
+    %{
+      "event_name" => "test_event",
+      "handler_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestHandler",
+      "data" => %{"action" => action},
+      "event_id" => UUIDv7.generate(),
+      "idempotency_key" => UUIDv7.generate()
+    }
   end
 end
