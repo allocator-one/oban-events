@@ -56,8 +56,10 @@ defmodule ObanEvents do
 
   ## Configuration options
 
-  - `:oban` - Oban instance and configuration. Can be:
-    - Just a module: `oban: MyApp.Oban` (uses all defaults)
+  - `:oban` - Oban instance and configuration. The instance is its name: a
+    `use Oban` module, or the `:name` of an instance started as
+    `{Oban, name: MyApp.Oban, ...}`. Defaults to `Oban`. Can be:
+    - Just the instance: `oban: MyApp.Oban` (uses all defaults)
     - Tuple with options: `oban: {MyApp.Oban, queue: :custom, max_attempts: 5, priority: 1, tags: ["myapp"]}`
 
   Default Oban options:
@@ -293,8 +295,10 @@ defmodule ObanEvents do
         else
           # Insert all jobs in a single operation
           # If called within a transaction, these inserts are part of it
-          # Oban.insert_all always returns a list of jobs
-          {:ok, @oban_instance.insert_all(jobs)}
+          # Oban.insert_all always returns a list of jobs. Pass the instance
+          # name rather than calling it, so instances started by name only
+          # work as well as `use Oban` modules
+          {:ok, Oban.insert_all(@oban_instance, jobs)}
         end
       end
 

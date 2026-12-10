@@ -18,4 +18,17 @@ alias ObanEvents.Test.{ObanMigration, Repo}
     plugins: false
   )
 
+# A second instance started only by name, with no `use Oban` module behind it,
+# as apps do with `{Oban, name: MyApp.Oban, ...}` in their supervision tree
+{:ok, _} =
+  Oban.start_link(
+    name: ObanEvents.Test.NamedOban,
+    repo: Repo,
+    engine: Oban.Engines.Lite,
+    notifier: Oban.Notifiers.PG,
+    testing: :inline,
+    queues: false,
+    plugins: false
+  )
+
 ExUnit.start()

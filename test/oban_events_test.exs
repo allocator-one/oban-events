@@ -63,6 +63,16 @@ defmodule ObanEventsTest do
     }
   end
 
+  # Test events module using an Oban instance that has a name but no module
+  defmodule NamedInstanceEvents do
+    @moduledoc false
+    use ObanEvents, oban: {ObanEvents.Test.NamedOban, queue: :named}
+
+    @events %{
+      test_event: [ObanEventsTest.TestHandler]
+    }
+  end
+
   describe "emit/2" do
     test "creates Oban jobs for registered event handlers" do
       event_data = %{
@@ -113,6 +123,13 @@ defmodule ObanEventsTest do
 
       # Verify extra options are passed through from global config
       assert job.meta == %{"global" => "metadata"}
+    end
+
+    test "inserts through an Oban instance started by name only" do
+      assert {:ok, [job]} = NamedInstanceEvents.emit(:test_event, %{"test" => "data"})
+
+      assert job.state == "completed"
+      assert job.queue == "named"
     end
 
     # Note: Transaction behavior (emit within Ecto.Repo.transaction, rollback, etc.)
