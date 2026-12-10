@@ -163,10 +163,13 @@ defmodule ObanEvents do
 
   # Turns the options given to `use ObanEvents` into the Oban instance and the
   # global job options. `:oban` can be an instance, `oban: MyApp.Oban`, or an
-  # instance with options, `oban: {MyApp.Oban, queue: :custom, ...}`
+  # instance with options, `oban: {MyApp.Oban, queue: :custom, ...}`. It runs
+  # while the events module compiles, so every mistake here fails the build
   @doc false
   @spec __oban_config__(keyword()) :: {atom(), keyword()}
   def __oban_config__(opts) do
+    validate_use_opts!(opts)
+
     {instance, oban_opts} =
       case Keyword.get(opts, :oban, Oban) do
         {instance, oban_opts} when is_atom(instance) and is_list(oban_opts) ->
@@ -176,17 +179,49 @@ defmodule ObanEvents do
           {instance, []}
 
         other ->
-          raise ArgumentError,
-                "expected :oban to be an Oban instance or {instance, options}, got: " <>
-                  inspect(other)
+          raise_invalid_instance(other)
       end
+
+    # nil, true and false are atoms but can't name an Oban instance. nil is
+    # what an unset Application.compile_env/2 gives
+    if instance in [nil, true, false], do: raise_invalid_instance(instance)
 
     unless Keyword.keyword?(oban_opts) do
       raise ArgumentError,
             "expected the options in :oban to be a keyword list, got: #{inspect(oban_opts)}"
     end
 
-    {instance, Keyword.merge(@default_oban_opts, oban_opts)}
+    oban_opts = Keyword.merge(@default_oban_opts, oban_opts)
+
+    with {:error, reason} <- DispatchWorker.validate_opts(oban_opts) do
+      raise ArgumentError, "invalid options in :oban: #{reason}"
+    end
+
+    {instance, oban_opts}
+  end
+
+  defp validate_use_opts!(opts) do
+    unless Keyword.keyword?(opts) do
+      raise ArgumentError,
+            "expected the options to use ObanEvents to be a keyword list, got: #{inspect(opts)}"
+    end
+
+    case Keyword.keys(opts) -- [:oban] do
+      [] ->
+        :ok
+
+      unknown ->
+        raise ArgumentError,
+              "unknown options #{inspect(Enum.uniq(unknown))} for use ObanEvents. " <>
+                "The only option is :oban, and job options go inside it, " <>
+                "e.g. oban: {Oban, queue: :custom}"
+    end
+  end
+
+  defp raise_invalid_instance(value) do
+    raise ArgumentError,
+          "expected :oban to be an Oban instance or {instance, options}, got: " <>
+            inspect(value)
   end
 
   # The body of every events module's emit/3, kept here rather than generated

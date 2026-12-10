@@ -121,6 +121,44 @@ defmodule ObanEvents.DispatchWorker do
      "Invalid job arguments: expected event_name, handler_module, data, event_id and idempotency_key"}
   end
 
+  # Checks job options the way new/2 checks them when an event is emitted, so
+  # events modules can reject bad options at compile time. :worker and :args
+  # are set by ObanEvents: a :worker would send the jobs to another worker,
+  # and :args would be silently replaced
+  @doc false
+  @spec validate_opts(keyword()) :: :ok | {:error, String.t()}
+  def validate_opts(opts) do
+    case opts |> Keyword.take([:worker, :args]) |> Keyword.keys() |> Enum.uniq() do
+      [] ->
+        changeset = new(%{}, opts)
+        if changeset.valid?, do: :ok, else: {:error, format_errors(changeset)}
+
+      reserved ->
+        {:error, "#{inspect(reserved)} are set by ObanEvents and can't be given"}
+    end
+  end
+
+  defp format_errors(changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(&fill_placeholders/1)
+    |> Enum.flat_map(fn
+      # Oban reports unknown options on :base, and their messages name the option
+      {:base, messages} -> messages
+      {field, messages} -> Enum.map(messages, &"#{field} #{&1}")
+    end)
+    |> Enum.join(", ")
+  end
+
+  # Fills in Ecto's placeholders, as in "must be less than %{number}"
+  defp fill_placeholders({message, values}) do
+    Enum.reduce(values, message, fn {key, value}, acc ->
+      String.replace(acc, "%{#{key}}", fn _ -> placeholder_value(value) end)
+    end)
+  end
+
+  defp placeholder_value(value) when is_binary(value) or is_number(value), do: to_string(value)
+  defp placeholder_value(value), do: inspect(value)
+
   # Runs the handler. If it raises, throws or exits on the last attempt,
   # handle_exhausted/4 is called before the crash is re-raised, so Oban still
   # records the error and discards the job as usual. Throws and exits are
