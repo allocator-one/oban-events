@@ -51,10 +51,15 @@ defmodule ObanEvents.DispatchWorker do
             } = args
         } = job
       ) do
-    # Safely convert strings back to atoms
-    # These atoms should already exist since they were created during emit
-    event_name = String.to_existing_atom(event_name_string)
-    handler_module = String.to_existing_atom(handler_module_string)
+    # The atoms normally exist already, since emit wrote these strings from
+    # them. After a deploy that renamed or removed a handler or event while
+    # its jobs were queued, they may not, and the job must still fail the
+    # usual way: the handler call raises UndefinedFunctionError, Oban retries
+    # (a node running other code may pick it up), and handle_exhausted/4 runs
+    # on the last attempt. String.to_existing_atom/1 would raise here instead,
+    # skipping handle_exhausted/4. Only names emit once wrote can be created
+    event_name = String.to_atom(event_name_string)
+    handler_module = String.to_atom(handler_module_string)
 
     # Create Event struct with all metadata
     event_struct = %Event{

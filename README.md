@@ -295,6 +295,8 @@ Oban records it.
 Queued jobs store the handler's module name. Before renaming a handler, keep a module with the
 old name that delegates to the new one until the old jobs have run; before removing one, keep a
 stub whose `handle_event/2` returns `:ok`. Both can go once Oban Web shows no jobs left for them.
+A job whose handler no longer exists fails like a crashing handler: Oban retries it, and on its
+last attempt `handle_exhausted/4` receives an `UndefinedFunctionError`.
 
 ```elixir
 defmodule MyApp.EmailHandler do
