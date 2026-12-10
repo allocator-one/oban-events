@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Events that survive crashes, deploys and failing handlers, on the Oban you already run.
+  Transactional events on the Oban you already run.
 </p>
 
 <p align="center">
@@ -13,14 +13,14 @@
   <img alt="Elixir 1.17 or later" src="https://img.shields.io/badge/elixir-%E2%89%A5%201.17-5A6474">
 </p>
 
-ObanEvents lets one part of your app say "a user signed up" and any number of other parts react
-to it: send the welcome email, update analytics, warm a cache. You emit the event in the same
+ObanEvents lets one part of your app emit an event such as `:user_created` and any number of
+handlers react to it: send the welcome email, update analytics, warm a cache. You emit the event in the same
 database transaction as the change it describes, and every handler becomes its own
 [Oban](https://github.com/oban-bg/oban) job. The event is saved with your data or not at all,
-and each handler runs, retries and fails on its own.
+and each handler runs, retries and fails independently of the others.
 
-There is no message broker to operate and no outbox table to build. If your app runs Oban, it
-already has everything ObanEvents needs.
+There is no message broker to operate and no outbox table to build. ObanEvents needs only the
+Oban instance and repo your app already has.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
@@ -29,7 +29,7 @@ already has everything ObanEvents needs.
 
 ## Why ObanEvents
 
-### An event is never lost, and never sent for a change that didn't happen
+### Events commit or roll back with your data
 
 Reacting to a change usually means doing two things: saving the change, and telling the rest of
 the system about it. Done separately, one of them eventually happens without the other. Send a
@@ -48,13 +48,13 @@ Repo.transact(fn ->
 end)
 ```
 
-If the insert fails, nothing is emitted. If the commit succeeds, the jobs are in the database
-next to the user, and Oban runs them even if the node restarts a second later.
+If the insert fails, nothing is emitted. If the commit succeeds, the jobs are committed with the
+user row, and Oban runs them even if the node restarts immediately afterwards.
 
-### Add a reaction without touching the code that caused it
+### Add a handler without changing the code that emits the event
 
-Which handlers run for which event is written down in one place. The code that emits
-`:user_created` does not know who listens, so adding a new reaction is one line here and a new
+Which handlers run for which event is declared in one place. The code that emits
+`:user_created` does not reference its handlers, so adding a new reaction is one line here and a new
 module, with no change to `Accounts`:
 
 ```elixir
@@ -68,16 +68,16 @@ defmodule MyApp.Events do
 end
 ```
 
-### A failing handler retries alone
+### Only the failing handler is retried
 
-Each handler is a separate job. When the analytics service times out, only the analytics handler
-retries; the email has already gone and nothing is rolled back. A handler that is still failing
-after its last attempt reaches `handle_exhausted/4`, where you can alert someone or keep the
-event for later.
+Each handler is a separate job. When the analytics service times out, Oban retries only the
+analytics handler; the email handler is unaffected and nothing is rolled back. A handler that
+returns `{:error, reason}` on its last attempt is passed to `handle_exhausted/4`, where you can
+alert someone or keep the event for later.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/retries-dark.svg">
-  <img alt="Each handler is its own Oban job: a failing handler retries alone, the others finish, and a handler that runs out of attempts reaches handle_exhausted/4" src="assets/retries-light.svg">
+  <img alt="Each handler is its own Oban job: only the failing handler is retried, the others finish, and a handler that runs out of attempts reaches handle_exhausted/4" src="assets/retries-light.svg">
 </picture>
 
 ### Every handler is an Oban job you can tune
@@ -100,7 +100,7 @@ The jobs show up in Oban Web, telemetry and your logs like every other job you r
 
 ### Trace any event back to what caused it
 
-Every event carries metadata for the questions you ask when something goes wrong. `event_id`
+Every event carries metadata for tracing and deduplication. `event_id`
 identifies one emit, and passing it on as `causation_id` links the events a handler emits to the
 event that caused them. A `correlation_id` groups everything that happened in one business
 operation, and an `idempotency_key`, unique to each handler job, lets a handler that runs twice
@@ -111,11 +111,11 @@ do its work once.
   <img alt="Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation" src="assets/chain-light.svg">
 </picture>
 
-### Mistakes surface before they reach production
+### A malformed `@events` map fails the build
 
 The `@events` map is checked when your code compiles: a missing map, a key that is not an atom or
 a handler that is not a module stops the build. Emitting an event that is not registered raises
-at once instead of being silently dropped.
+`ArgumentError` when `emit` is called, instead of being silently dropped.
 
 ## Installation
 
@@ -131,7 +131,7 @@ end
 ```
 
 ObanEvents uses your existing Oban instance and repo. Jobs go to the `:oban_events` queue
-unless you say otherwise, so add it to your Oban config:
+by default, so add it to your Oban config:
 
 ```elixir
 config :my_app, Oban,
@@ -185,7 +185,7 @@ end)
 
 ### Job options
 
-`use ObanEvents` takes the Oban instance, alone or with defaults for every handler:
+`use ObanEvents` takes the Oban instance, or a tuple of the instance and default job options:
 
 ```elixir
 use ObanEvents, oban: MyApp.Oban
@@ -245,14 +245,14 @@ Put everything a handler needs into the event, such as the old and new status, r
 reading it back from the database later, when it may have changed. Event data must be JSON
 serialisable: no structs that do not encode, PIDs, references or functions.
 
-### When a handler gives up
+### When a handler runs out of attempts
 
 When a handler returns `{:error, reason}` on its last attempt, ObanEvents logs a warning and
 calls `handle_exhausted/4` on your events module. Override it to alert someone or keep the event:
 
 ```elixir
 def handle_exhausted(event_name, handler, %Event{} = event, error) do
-  Sentry.capture_message("Event handler gave up",
+  Sentry.capture_message("Event handler exhausted its attempts",
     extra: %{event: event_name, handler: handler, event_id: event.event_id, error: error}
   )
 end
