@@ -48,9 +48,7 @@ defmodule ObanEvents.DispatchWorker do
               "data" => data,
               "event_id" => event_id,
               "idempotency_key" => idempotency_key
-            } = args,
-          attempt: attempt,
-          max_attempts: max_attempts
+            } = args
         } = job
       ) do
     # Safely convert strings back to atoms
@@ -81,26 +79,21 @@ defmodule ObanEvents.DispatchWorker do
 
         :ok
 
-      {:error, reason} = error ->
+      {:error, reason} ->
         Logger.error(
           "Event handler failed: #{event_name} by #{inspect(handler_module)}, error: #{inspect(reason)}"
         )
 
-        # Check if this is the final attempt
-        if attempt >= max_attempts do
-          handle_exhausted(args, event_name, handler_module, event_struct, reason, job)
-        end
-
-        # Return error to trigger Oban retry (or mark as discarded if final attempt)
-        error
+        fail(job, event_name, handler_module, event_struct, reason)
 
       other ->
-        Logger.warning(
+        Logger.error(
           "Event handler returned unexpected value: #{inspect(other)} for #{event_name} by #{inspect(handler_module)}"
         )
 
-        # Treat unexpected returns as success to avoid retry loops
-        :ok
+        # Anything other than :ok, {:ok, _} or {:error, _} is a failure, so a
+        # handler returning e.g. a bare :error is retried, not marked completed
+        fail(job, event_name, handler_module, event_struct, {:unexpected_return, other})
     end
   end
 
@@ -111,6 +104,16 @@ defmodule ObanEvents.DispatchWorker do
     )
 
     {:error, "Invalid job arguments: missing event_name, handler_module, or data"}
+  end
+
+  # Returns an error so Oban retries the job, or discards it on the last
+  # attempt, in which case the events module's handle_exhausted/4 is called
+  defp fail(job, event_name, handler_module, event_struct, reason) do
+    if job.attempt >= job.max_attempts do
+      handle_exhausted(job.args, event_name, handler_module, event_struct, reason, job)
+    end
+
+    {:error, reason}
   end
 
   # Called when a handler exhausts all retry attempts

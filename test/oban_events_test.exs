@@ -241,13 +241,23 @@ defmodule ObanEventsTest do
       end
     end
 
+    # Handler that signals failure with a bare :error instead of {:error, reason}
+    defmodule BareErrorHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: :error
+    end
+
     # Events module with custom exhausted handler
     defmodule EventsWithExhaustedHandler do
       @moduledoc false
       use ObanEvents, oban: {Oban, max_attempts: 1}
 
       @events %{
-        failing_event: [ObanEventsTest.FailingHandler]
+        failing_event: [ObanEventsTest.FailingHandler],
+        bare_error_event: [ObanEventsTest.BareErrorHandler]
       }
 
       # Track calls to handle_exhausted
@@ -280,6 +290,18 @@ defmodule ObanEventsTest do
 
       assert event.data == %{"test" => "data"}
       assert event.event_id != nil
+    end
+
+    test "calls handle_exhausted/4 when a handler keeps returning a bare :error" do
+      capture_log(fn ->
+        assert {:ok, [job]} =
+                 EventsWithExhaustedHandler.emit(:bare_error_event, %{"test" => "data"})
+
+        assert job.state == "discarded"
+      end)
+
+      assert_received {:exhausted_called, :bare_error_event, ObanEventsTest.BareErrorHandler,
+                       _event, {:unexpected_return, :error}}
     end
 
     test "uses default handler when handle_exhausted/4 is not overridden" do

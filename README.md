@@ -174,6 +174,7 @@ end
 ```
 
 Return `:ok` or `{:ok, result}` when the work is done, and `{:error, reason}` to have Oban retry.
+Any other return value, such as a bare `:error`, is treated as a failure and retried too.
 Data arrives with string keys, because Oban stores job arguments as JSON.
 
 **3. Emit** from the code that makes the change, inside its transaction:
@@ -269,7 +270,8 @@ end
 ```
 
 A handler that raises is retried by Oban as usual, but `handle_exhausted/4` is only called for
-`{:error, reason}`.
+`{:error, reason}`, or for an unexpected return value, which it receives as
+`{:unexpected_return, value}`.
 
 ### Renaming or removing a handler
 

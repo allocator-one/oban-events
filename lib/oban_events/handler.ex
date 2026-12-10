@@ -33,6 +33,10 @@ defmodule ObanEvents.Handler do
   - `{:ok, result}` - Event processed successfully with a result
   - `{:error, reason}` - Event processing failed (will trigger Oban retry)
 
+  Any other return value, such as a bare `:error`, also counts as a failure:
+  the job is retried, and on its last attempt `handle_exhausted/4` receives
+  `{:unexpected_return, value}` as the error.
+
   ## Error Handling
 
   If a handler returns `{:error, reason}` or raises an exception, Oban will
