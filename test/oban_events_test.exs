@@ -458,6 +458,37 @@ defmodule ObanEventsTest do
                        %Oban.CrashError{reason: :handler_threw}}
     end
 
+    test "calls handle_exhausted/4 when a job names a handler and event that no longer exist" do
+      # A job queued before a deploy that renamed its handler and event. The
+      # names are unique so that their atoms don't exist before the job runs
+      suffix = System.unique_integer([:positive])
+      handler = "Elixir.ObanEventsTest.RenamedHandler#{suffix}"
+      event = "renamed_event_#{suffix}"
+
+      job = %Oban.Job{
+        args: %{
+          "event_name" => event,
+          "handler_module" => handler,
+          "events_module" => "Elixir.ObanEventsTest.EventsWithExhaustedHandler",
+          "data" => %{"test" => "data"},
+          "event_id" => UUIDv7.generate(),
+          "idempotency_key" => UUIDv7.generate()
+        },
+        attempt: 3,
+        max_attempts: 3
+      }
+
+      capture_log(fn ->
+        assert_raise UndefinedFunctionError, fn -> ObanEvents.DispatchWorker.perform(job) end
+      end)
+
+      assert_received {:exhausted_called, event_name, handler_module, _event,
+                       %UndefinedFunctionError{}}
+
+      assert Atom.to_string(event_name) == event
+      assert Atom.to_string(handler_module) == handler
+    end
+
     test "overriding handle_exhausted/4 compiles without warnings, with or without @impl" do
       for {name, impl} <- [{ImplTrueExhausted, "@impl true"}, {NoImplExhausted, ""}] do
         warnings =

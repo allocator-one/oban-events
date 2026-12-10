@@ -114,7 +114,7 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert log =~ "DispatchWorker received invalid job arguments"
     end
 
-    test "returns error for invalid handler module" do
+    test "fails, so Oban retries, when the handler module doesn't exist" do
       job_args = %{
         "event_name" => "test_event",
         "handler_module" => "NonExistent.Handler.Module",
@@ -123,7 +123,9 @@ defmodule ObanEvents.DispatchWorkerTest do
         "idempotency_key" => UUIDv7.generate()
       }
 
-      assert_raise ArgumentError, fn ->
+      # A node running newer code might have the module, so it's an ordinary
+      # failure, which inline mode raises to the caller
+      assert_raise UndefinedFunctionError, fn ->
         perform_job(DispatchWorker, job_args)
       end
     end
