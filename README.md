@@ -22,10 +22,12 @@ and each handler runs, retries and fails independently of the others.
 There is no message broker to operate and no outbox table to build. ObanEvents needs only the
 Oban instance and repo your app already has.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
-  <img alt="Emitting inside a transaction saves one Oban job per handler in the same commit as your write; after the commit, Oban runs each handler with its own options" src="assets/flow-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/flow-dark.svg">
+    <img alt="Emitting inside a transaction saves one Oban job per handler in the same commit as your write; after the commit, Oban runs each handler with its own options" src="assets/flow-light.svg">
+  </picture>
+</p>
 
 ## Why ObanEvents
 
@@ -75,10 +77,12 @@ analytics handler; the email handler is unaffected and nothing is rolled back. A
 returns `{:error, reason}` on its last attempt is passed to `handle_exhausted/4`, where you can
 alert someone or keep the event for later.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/retries-dark.svg">
-  <img alt="Each handler is its own Oban job: only the failing handler is retried, the others finish, and a handler that runs out of attempts reaches handle_exhausted/4" src="assets/retries-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/retries-dark.svg">
+    <img alt="Each handler is its own Oban job: only the failing handler is retried, the others finish, and a handler that runs out of attempts reaches handle_exhausted/4" src="assets/retries-light.svg">
+  </picture>
+</p>
 
 ### Every handler is an Oban job you can tune
 
@@ -106,10 +110,12 @@ event that caused them. A `correlation_id` groups everything that happened in on
 operation, and an `idempotency_key`, unique to each handler job, lets a handler that runs twice
 do its work once.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/chain-dark.svg">
-  <img alt="Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation" src="assets/chain-light.svg">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/chain-dark.svg">
+    <img alt="Each emit gets an event_id; passing it as causation_id links child events to their cause, and a shared correlation_id groups one business operation" src="assets/chain-light.svg">
+  </picture>
+</p>
 
 ### A malformed `@events` map fails the build
 
