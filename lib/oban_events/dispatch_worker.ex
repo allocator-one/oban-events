@@ -94,8 +94,7 @@ defmodule ObanEvents.DispatchWorker do
       # Oban's own results, passed through so a handler can wait and retry
       # later without using up an attempt, or stop retrying for good
       {:snooze, _period} = snooze ->
-        Logger.debug("Event snoozed: #{event_name} by #{inspect(handler_module)}")
-        snooze
+        snooze(snooze, job, event_name, handler_module, event_struct)
 
       {:cancel, reason} = cancel ->
         Logger.warning(
@@ -105,13 +104,7 @@ defmodule ObanEvents.DispatchWorker do
         cancel
 
       other ->
-        Logger.error(
-          "Event handler returned unexpected value: #{inspect(other)} for #{event_name} by #{inspect(handler_module)}"
-        )
-
-        # Anything else is a failure, so a
-        # handler returning e.g. a bare :error is retried, not marked completed
-        fail(job, event_name, handler_module, event_struct, {:unexpected_return, other})
+        unexpected_return(job, event_name, handler_module, event_struct, other)
     end
   end
 
@@ -188,6 +181,57 @@ defmodule ObanEvents.DispatchWorker do
   end
 
   defp last_attempt?(job), do: job.attempt >= job.max_attempts
+
+  # Oban only snoozes a job for a period its is_valid_period/1 guard accepts.
+  # Given any other, such as {5, :microseconds} or -1, it records the job as
+  # completed, so such a snooze is failed as an unexpected return instead.
+  #
+  # The guard is used rather than copied, so the check can't drift from
+  # Oban's. Whether the installed Oban has it is decided here, when ObanEvents
+  # is compiled. An Oban without it (before 2.20.3) gets every snooze as is,
+  # and treats it as that version does.
+  #
+  # The guard is used in a module of its own because `if` expands both of its
+  # branches, and requiring Oban.Period fails to compile where it doesn't
+  # exist. A module's body is only compiled when the module is defined
+  if Code.ensure_loaded?(Oban.Period) and macro_exported?(Oban.Period, :is_valid_period, 1) do
+    defmodule SnoozePeriod do
+      @moduledoc false
+
+      require Oban.Period
+
+      @spec valid?(term()) :: boolean()
+      def valid?(period) when Oban.Period.is_valid_period(period), do: true
+      def valid?(_period), do: false
+    end
+
+    defp snooze({:snooze, period} = snooze, job, event_name, handler_module, event_struct) do
+      if __MODULE__.SnoozePeriod.valid?(period) do
+        pass_snooze(snooze, event_name, handler_module)
+      else
+        unexpected_return(job, event_name, handler_module, event_struct, snooze)
+      end
+    end
+  else
+    defp snooze(snooze, _job, event_name, handler_module, _event_struct) do
+      pass_snooze(snooze, event_name, handler_module)
+    end
+  end
+
+  defp pass_snooze(snooze, event_name, handler_module) do
+    Logger.debug("Event snoozed: #{event_name} by #{inspect(handler_module)}")
+    snooze
+  end
+
+  # Anything but the documented results is a failure, so a handler returning
+  # e.g. a bare :error is retried, not marked completed
+  defp unexpected_return(job, event_name, handler_module, event_struct, value) do
+    Logger.error(
+      "Event handler returned unexpected value: #{inspect(value)} for #{event_name} by #{inspect(handler_module)}"
+    )
+
+    fail(job, event_name, handler_module, event_struct, {:unexpected_return, value})
+  end
 
   # Returns an error so Oban retries the job, or discards it on the last
   # attempt, in which case the events module's handle_exhausted/4 is called

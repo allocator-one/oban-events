@@ -418,6 +418,31 @@ defmodule ObanEventsTest do
       def handle_event(_event, %Event{}), do: :error
     end
 
+    # Handlers that snooze: for a period Oban accepts, and for two it doesn't
+    defmodule SnoozingHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:snooze, {5, :minutes}}
+    end
+
+    defmodule BadUnitSnoozeHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:snooze, {5, :microseconds}}
+    end
+
+    defmodule NegativeSnoozeHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:snooze, -1}
+    end
+
     # Handlers that crash instead of returning an error
     defmodule RaisingHandler do
       @moduledoc false
@@ -443,6 +468,9 @@ defmodule ObanEventsTest do
       @events %{
         failing_event: [ObanEventsTest.FailingHandler],
         bare_error_event: [ObanEventsTest.BareErrorHandler],
+        snoozing_event: [ObanEventsTest.SnoozingHandler],
+        bad_unit_snooze_event: [ObanEventsTest.BadUnitSnoozeHandler],
+        negative_snooze_event: [ObanEventsTest.NegativeSnoozeHandler],
         raising_event: [ObanEventsTest.RaisingHandler],
         throwing_event: [ObanEventsTest.ThrowingHandler]
       }
@@ -490,6 +518,40 @@ defmodule ObanEventsTest do
 
       assert_received {:exhausted_called, :bare_error_event, ObanEventsTest.BareErrorHandler,
                        _event, {:unexpected_return, :error}}
+    end
+
+    test "doesn't call handle_exhausted/4 when a handler snoozes for a valid period" do
+      assert {:ok, [job]} = EventsWithExhaustedHandler.emit(:snoozing_event, %{"test" => "data"})
+
+      assert job.state == "scheduled"
+      refute_received {:exhausted_called, _, _, _, _}
+    end
+
+    # Oban would record these jobs as completed, without retrying them
+    test "calls handle_exhausted/4 when a handler snoozes with a unit Oban doesn't have" do
+      capture_log(fn ->
+        assert {:ok, [job]} =
+                 EventsWithExhaustedHandler.emit(:bad_unit_snooze_event, %{"test" => "data"})
+
+        assert job.state == "discarded"
+      end)
+
+      assert_received {:exhausted_called, :bad_unit_snooze_event,
+                       ObanEventsTest.BadUnitSnoozeHandler, _event,
+                       {:unexpected_return, {:snooze, {5, :microseconds}}}}
+    end
+
+    test "calls handle_exhausted/4 when a handler snoozes for a negative period" do
+      capture_log(fn ->
+        assert {:ok, [job]} =
+                 EventsWithExhaustedHandler.emit(:negative_snooze_event, %{"test" => "data"})
+
+        assert job.state == "discarded"
+      end)
+
+      assert_received {:exhausted_called, :negative_snooze_event,
+                       ObanEventsTest.NegativeSnoozeHandler, _event,
+                       {:unexpected_return, {:snooze, -1}}}
     end
 
     test "calls handle_exhausted/4 with the exception when a handler raises on its last attempt" do
