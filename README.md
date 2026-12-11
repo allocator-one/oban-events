@@ -311,8 +311,8 @@ end
 
 `handle_exhausted/4` is called on the last attempt whatever the failure. `error` is the
 `reason` from `{:error, reason}`, `{:unexpected_return, value}` for `:error` or other error-like
-returns and for a snooze with an invalid period, or the exception when the handler raises. A throw or exit arrives wrapped in `Oban.CrashError`, as
-Oban records it.
+returns and for a snooze with an invalid period, or the exception when the handler raises. A
+throw or exit arrives wrapped in `Oban.CrashError`, as Oban records it.
 
 ### Renaming or removing a handler
 
