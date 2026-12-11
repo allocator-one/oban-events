@@ -191,6 +191,9 @@ defmodule ObanEvents.DispatchWorker do
   # later) is decided here, when ObanEvents is compiled. An older Oban gets
   # every snooze as is, and treats it as that version does.
   #
+  # valid_snooze_period?/1 is public so that ObanEvents.Testing applies the
+  # same check as the worker.
+  #
   # The guard is used in a module of its own because `if` expands both of its
   # branches, and requiring Oban.Period fails to compile where it doesn't
   # exist. A module's body is only compiled when the module is defined
@@ -205,14 +208,22 @@ defmodule ObanEvents.DispatchWorker do
       def valid?(_period), do: false
     end
 
+    @doc false
+    @spec valid_snooze_period?(term()) :: boolean()
+    def valid_snooze_period?(period), do: __MODULE__.SnoozePeriod.valid?(period)
+
     defp snooze({:snooze, period} = snooze, job, event_name, handler_module, event_struct) do
-      if __MODULE__.SnoozePeriod.valid?(period) do
+      if valid_snooze_period?(period) do
         pass_snooze(snooze, event_name, handler_module)
       else
         unexpected_return(job, event_name, handler_module, event_struct, snooze)
       end
     end
   else
+    @doc false
+    @spec valid_snooze_period?(term()) :: boolean()
+    def valid_snooze_period?(_period), do: true
+
     defp snooze(snooze, _job, event_name, handler_module, _event_struct) do
       pass_snooze(snooze, event_name, handler_module)
     end

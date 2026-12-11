@@ -312,16 +312,25 @@ end
 
 ### Testing
 
-Test a handler on its own with `ObanEvents.Testing.build_event/2`:
+Test a handler on its own with `ObanEvents.Testing.perform_handler/4`:
 
 ```elixir
 import ObanEvents.Testing
 
 test "sends the welcome email" do
-  event = build_event(%{"user_id" => 123, "email" => "ann@example.com"})
-  assert :ok = MyApp.EmailHandler.handle_event(:user_created, event)
+  assert :ok =
+           perform_handler(MyApp.EmailHandler, :user_created, %{
+             user_id: 123,
+             email: "ann@example.com"
+           })
 end
 ```
+
+It runs the handler as a job would: the data goes through JSON first, so the handler gets string
+keys, and the test fails if the handler returns anything but a documented value. That catches a
+handler whose last expression leaks, say, the struct from `Repo.insert!`. It takes the same
+options as `build_event/2`, such as `correlation_id:`. `build_event/2` builds only the `Event`,
+for when you want to call `handle_event/2` yourself.
 
 Check that code emits an event with `Oban.Testing`:
 
