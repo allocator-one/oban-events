@@ -41,6 +41,17 @@ defmodule ObanEvents.DispatchWorkerTest do
 
     def handle_event(:test_event, %Event{data: %{"action" => "snooze"}}), do: {:snooze, 30}
 
+    def handle_event(:test_event, %Event{data: %{"action" => "snooze_minutes"}}),
+      do: {:snooze, {5, :minutes}}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "snooze_now"}}), do: {:snooze, 0}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "snooze_bad_unit"}}),
+      do: {:snooze, {5, :microseconds}}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "snooze_negative"}}),
+      do: {:snooze, -1}
+
     def handle_event(:test_event, %Event{data: %{"action" => "cancel"}}),
       do: {:cancel, :no_longer_needed}
 
@@ -204,7 +215,61 @@ defmodule ObanEvents.DispatchWorkerTest do
     end
 
     test "passes a {:snooze, period} result through to Oban" do
-      assert {:snooze, 30} = perform_job(DispatchWorker, job_args("snooze"))
+      log =
+        capture_log(fn ->
+          assert {:snooze, 30} = perform_job(DispatchWorker, job_args("snooze"))
+
+          assert {:snooze, {5, :minutes}} =
+                   perform_job(DispatchWorker, job_args("snooze_minutes"))
+
+          assert {:snooze, 0} = perform_job(DispatchWorker, job_args("snooze_now"))
+        end)
+
+      refute log =~ "Event handler returned unexpected value"
+    end
+
+    # Oban would record these jobs as completed, without retrying them
+    test "treats a snooze with a unit Oban doesn't have as a failure" do
+      log =
+        capture_log(fn ->
+          assert {:error, {:unexpected_return, {:snooze, {5, :microseconds}}}} =
+                   perform_job(DispatchWorker, job_args("snooze_bad_unit"),
+                     attempt: 1,
+                     max_attempts: 3
+                   )
+        end)
+
+      assert log =~ "Event handler returned unexpected value: {:snooze, {5, :microseconds}}"
+      refute log =~ "Event snoozed"
+      refute_received {:exhausted_called, _, _, _}
+    end
+
+    test "treats a snooze with a negative period as a failure" do
+      log =
+        capture_log(fn ->
+          assert {:error, {:unexpected_return, {:snooze, -1}}} =
+                   perform_job(DispatchWorker, job_args("snooze_negative"),
+                     attempt: 1,
+                     max_attempts: 3
+                   )
+        end)
+
+      assert log =~ "Event handler returned unexpected value: {:snooze, -1}"
+      refute log =~ "Event snoozed"
+      refute_received {:exhausted_called, _, _, _}
+    end
+
+    test "calls handle_exhausted/4 for an invalid snooze on the last attempt" do
+      capture_log(fn ->
+        assert {:error, {:unexpected_return, {:snooze, -1}}} =
+                 perform_job(DispatchWorker, job_args("snooze_negative"),
+                   attempt: 3,
+                   max_attempts: 3
+                 )
+      end)
+
+      assert_received {:exhausted_called, :test_event, ObanEvents.DispatchWorkerTest.TestHandler,
+                       {:unexpected_return, {:snooze, -1}}}
     end
 
     test "passes a {:cancel, reason} result through to Oban" do
