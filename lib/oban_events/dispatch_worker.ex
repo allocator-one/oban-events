@@ -187,14 +187,14 @@ defmodule ObanEvents.DispatchWorker do
   # completed, so such a snooze is failed as an unexpected return instead.
   #
   # The guard is used rather than copied, so the check can't drift from
-  # Oban's. Whether the installed Oban has it is decided here, when ObanEvents
-  # is compiled. An Oban without it (before 2.20.3) gets every snooze as is,
-  # and treats it as that version does.
+  # Oban's. Whether the installed Oban has it as documented API (2.21.0 and
+  # later) is decided here, when ObanEvents is compiled. An older Oban gets
+  # every snooze as is, and treats it as that version does.
   #
   # The guard is used in a module of its own because `if` expands both of its
   # branches, and requiring Oban.Period fails to compile where it doesn't
   # exist. A module's body is only compiled when the module is defined
-  if Code.ensure_loaded?(Oban.Period) and macro_exported?(Oban.Period, :is_valid_period, 1) do
+  if ObanEvents.SnoozeCheck.enabled?() do
     defmodule SnoozePeriod do
       @moduledoc false
 

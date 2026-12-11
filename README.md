@@ -180,7 +180,7 @@ Return `:ok` or `{:ok, result}` when the work is done, and `{:error, reason}` to
 You can also return Oban's own results: `{:snooze, seconds}` to run again later without using up
 an attempt, or `{:cancel, reason}` to stop without retrying. Any other return value, such as a
 bare `:error`, is treated as a failure and retried too. So is a snooze with a period Oban doesn't
-accept, such as `{:snooze, {5, :microseconds}}` (on Oban 2.20.3 and later), which Oban would
+accept, such as `{:snooze, {5, :microseconds}}` (on Oban 2.21.0 and later), which Oban would
 otherwise record as completed.
 Data arrives with string keys, because Oban stores job arguments as JSON.
 

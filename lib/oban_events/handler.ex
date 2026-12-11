@@ -46,7 +46,7 @@ defmodule ObanEvents.Handler do
   `{:snooze, {5, :microseconds}}` or `{:snooze, -1}`. Oban would record such a
   job as completed, so it fails with `{:unexpected_return, {:snooze, period}}`
   instead. The period is checked with `Oban.Period.is_valid_period/1`, which
-  Oban has had since 2.20.3. On an older Oban the snooze is passed on
+  Oban has documented since 2.21.0. On an older Oban the snooze is passed on
   unchecked.
 
   ## Error Handling
@@ -82,20 +82,23 @@ defmodule ObanEvents.Handler do
 
   alias ObanEvents.Event
 
-  # Oban's own type where the installed Oban has it (2.20.3 and later), so the
-  # units can't drift from Oban's. Before that, Oban only took seconds
-  if Code.ensure_loaded?(Oban.Period) do
+  # Oban's own type where the installed Oban documents it (2.21.0 and later),
+  # so the units can't drift from Oban's. The condition is the one the worker
+  # uses to decide whether to check a snooze's period
+  if ObanEvents.SnoozeCheck.enabled?() do
     @typedoc """
     How long to snooze for: `t:Oban.Period.t/0`, which is seconds or a tuple
-    such as `{5, :minutes}`. On Oban older than 2.20.3, seconds only.
+    such as `{5, :minutes}`. On Oban older than 2.21.0 this type is looser,
+    because the period isn't checked there.
     """
     @type snooze_period :: Oban.Period.t()
   else
     @typedoc """
-    How long to snooze for, in seconds. On Oban 2.20.3 and later it is
-    `Oban.Period.t()`, which also allows a tuple such as `{5, :minutes}`.
+    How long to snooze for: seconds, or a tuple such as `{5, :minutes}` where
+    the installed Oban takes one. On Oban 2.21.0 and later this type is
+    `Oban.Period.t()`.
     """
-    @type snooze_period :: pos_integer()
+    @type snooze_period :: pos_integer() | {pos_integer(), atom()}
   end
 
   @doc """
