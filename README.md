@@ -77,8 +77,8 @@ end
 
 Each handler is a separate job. When the analytics service times out, Oban retries only the
 analytics handler; the email handler is unaffected and nothing is rolled back. A handler that
-returns `{:error, reason}` on its last attempt is passed to `handle_exhausted/4`, where you can
-alert someone or keep the event for later.
+still fails on its last attempt, by returning an error or raising, is passed to
+`handle_exhausted/4`, where you can alert someone or keep the event for later.
 
 <p align="center">
   <picture>
@@ -176,12 +176,30 @@ defmodule MyApp.EmailHandler do
 end
 ```
 
-Return `:ok` or `{:ok, result}` when the work is done, and `{:error, reason}` to have Oban retry.
-You can also return Oban's own results: `{:snooze, seconds}` to run again later without using up
-an attempt, or `{:cancel, reason}` to stop without retrying. Any other return value, such as a
-bare `:error`, is treated as a failure and retried too. So is a snooze with a period Oban doesn't
-accept, such as `{:snooze, {5, :microseconds}}` (on Oban 2.21.0 and later), which Oban would
-otherwise record as completed.
+A handler must return one of these:
+
+- `:ok` or `{:ok, result}` when the work is done.
+- `{:error, reason}` to have Oban retry.
+- `{:snooze, seconds}` to run again later. A snooze doesn't cost the job one of its retries: from
+  Oban 2.24.0 the attempt isn't counted, and before that Oban raises the job's `max_attempts` by
+  one for each snooze instead.
+- `{:cancel, reason}` to stop without retrying.
+
+Any other return value is a mistake in the handler, and what happens depends on what it looks
+like:
+
+- **A bare `:error`, or a tuple that starts with `:error`** such as `{:error, :smtp, reason}`, is
+  a failure and is retried. So is a snooze with a period Oban doesn't accept, such as
+  `{:snooze, {5, :microseconds}}` (on Oban 2.21.0 and later), which Oban would otherwise record
+  as completed.
+- **Anything else**, such as `nil`, a struct or a list, is recorded as completed, with an error
+  log naming the event, the handler and the value. It is not retried, because the work most
+  likely succeeded and the value leaked out of the handler's last expression.
+
+So end a handler with an explicit `:ok`, or match the result (`{:ok, _} = ...`). A handler that
+ends with `Repo.insert!(...)` returns a struct, and one that ends with `Oban.insert_all(...)`
+returns a list of jobs.
+
 Data arrives with string keys, because Oban stores job arguments as JSON.
 
 **3. Emit** from the code that makes the change, inside its transaction:
@@ -278,8 +296,9 @@ serialisable: no structs that do not encode, PIDs, references or functions.
 
 ### When a handler runs out of attempts
 
-When a handler returns `{:error, reason}` on its last attempt, ObanEvents logs a warning and
-calls `handle_exhausted/4` on your events module. Override it to alert someone or keep the event:
+When a handler still fails on its last attempt, by returning `{:error, reason}` or an error-like
+value or by raising, ObanEvents logs a warning and calls `handle_exhausted/4` on your events
+module. Override it to alert someone or keep the event:
 
 ```elixir
 @impl true
@@ -291,9 +310,9 @@ end
 ```
 
 `handle_exhausted/4` is called on the last attempt whatever the failure. `error` is the
-`reason` from `{:error, reason}`, `{:unexpected_return, value}` for any other return value, or
-the exception when the handler raises. A throw or exit arrives wrapped in `Oban.CrashError`, as
-Oban records it.
+`reason` from `{:error, reason}`, `{:unexpected_return, value}` for `:error` or other error-like
+returns and for a snooze with an invalid period, or the exception when the handler raises. A
+throw or exit arrives wrapped in `Oban.CrashError`, as Oban records it.
 
 ### Renaming or removing a handler
 

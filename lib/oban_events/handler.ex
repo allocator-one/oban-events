@@ -28,7 +28,7 @@ defmodule ObanEvents.Handler do
 
   ## Return Values
 
-  Handlers should return:
+  Handlers must return one of:
   - `:ok` - Event processed successfully
   - `{:ok, result}` - Event processed successfully with a result
   - `{:error, reason}` - Event processing failed (will trigger Oban retry)
@@ -38,23 +38,44 @@ defmodule ObanEvents.Handler do
   - `{:cancel, reason}` - Stop for good: Oban cancels the job without
     retrying it, and `handle_exhausted/4` is not called
 
-  Any other return value, such as a bare `:error`, also counts as a failure:
-  the job is retried, and on its last attempt `handle_exhausted/4` receives
-  `{:unexpected_return, value}` as the error.
+  Any other return value is a mistake in the handler. What happens to the job
+  depends on whether the value looks like an error:
 
-  That includes a snooze whose period Oban doesn't accept, such as
-  `{:snooze, {5, :microseconds}}` or `{:snooze, -1}`. Oban would record such a
-  job as completed, so it fails with `{:unexpected_return, {:snooze, period}}`
-  instead. The period is checked with `Oban.Period.is_valid_period/1`, which
-  Oban has documented since 2.21.0. On an older Oban the snooze is passed on
-  unchecked.
+  - **Error-like**: a bare `:error`, or a tuple that starts with `:error`,
+    such as `{:error, :smtp, reason}`. The job fails and is retried, and on
+    its last attempt `handle_exhausted/4` receives
+    `{:unexpected_return, value}` as the error.
+  - **Anything else**, such as `nil`, `false`, a struct or a list. The job is
+    recorded as **completed**, an error is logged naming the event, the
+    handler and the value, and `handle_exhausted/4` is not called. The work
+    most likely succeeded and the value leaked out of the handler's last
+    expression, so running it again would repeat the work.
+
+  A snooze whose period Oban doesn't accept, such as
+  `{:snooze, {5, :microseconds}}` or `{:snooze, -1}`, counts as a failure too.
+  Oban would record such a job as completed, so it fails with
+  `{:unexpected_return, {:snooze, period}}` instead. The period is checked
+  with `Oban.Period.is_valid_period/1`, which Oban has documented since
+  2.21.0. On an older Oban the snooze is passed on unchecked.
+
+  > #### End with an explicit return {: .tip}
+  >
+  > A handler returns the value of its last expression. One that ends with
+  > `Repo.insert!(...)` returns a struct, and one that ends with
+  > `Oban.insert_all(...)` returns a list of jobs. End with `:ok`, or match
+  > the result so that a failure can't pass unnoticed:
+  >
+  >     def handle_event(:user_created, %Event{data: data}) do
+  >       {:ok, _email} = Mailer.deliver_welcome(data["email"])
+  >       :ok
+  >     end
 
   ## Error Handling
 
-  If a handler returns `{:error, reason}` or raises an exception, Oban will
-  automatically retry the job according to the worker's retry configuration.
-  On the last attempt, the events module's `handle_exhausted/4` is called in
-  both cases.
+  If a handler returns `{:error, reason}` or an error-like value, or raises
+  an exception, Oban will automatically retry the job according to the
+  worker's retry configuration. On the last attempt, the events module's
+  `handle_exhausted/4` is called in each of these cases.
 
   ## Event Metadata
 
@@ -125,11 +146,26 @@ defmodule ObanEvents.Handler do
 
   ## Return Values
 
+  A handler must return one of:
+
   - `:ok` | `{:ok, any()}` - Success
   - `{:error, any()}` - Failure (will trigger retry)
   - `{:snooze, period}` - Run again after a delay. A period Oban doesn't
     accept counts as a failure
   - `{:cancel, any()}` - Cancel the job without retrying
+
+  Any other return value is handled by what it looks like:
+
+  - A bare `:error`, or a tuple that starts with `:error`, such as
+    `{:error, :smtp, reason}`, is a failure. The job is retried, and on its
+    last attempt `handle_exhausted/4` receives `{:unexpected_return, value}`.
+  - Anything else, such as `nil`, a struct or a list, is recorded as
+    completed with an error log that names the event, the handler and the
+    value. The job is not retried and `handle_exhausted/4` is not called.
+
+  End a handler with an explicit `:ok`, or match the result
+  (`{:ok, _} = ...`), so that the value of a last expression such as
+  `Repo.insert!(...)` or `Oban.insert_all(...)` doesn't become its return.
   """
   @callback handle_event(event_name :: atom(), event :: Event.t()) ::
               :ok

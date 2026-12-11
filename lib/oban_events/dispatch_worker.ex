@@ -29,7 +29,8 @@ defmodule ObanEvents.DispatchWorker do
   ## Observability
 
   All event processing is logged at DEBUG level for successful processing
-  and ERROR level for failures. Check Oban Web UI for job history.
+  and ERROR level for failures and for return values a handler shouldn't
+  have given. Check Oban Web UI for job history.
   """
 
   use Oban.Worker
@@ -37,6 +38,12 @@ defmodule ObanEvents.DispatchWorker do
   require Logger
 
   alias ObanEvents.Event
+
+  # A bare :error, or a tuple that starts with :error, such as
+  # {:error, :smtp, reason}
+  defguardp is_error_like(value)
+            when value == :error or
+                   (is_tuple(value) and tuple_size(value) > 0 and elem(value, 0) == :error)
 
   @impl Oban.Worker
   def perform(
@@ -103,8 +110,19 @@ defmodule ObanEvents.DispatchWorker do
 
         cancel
 
+      # Neither documented nor Oban's own. What looks like an error is one,
+      # and anything else is most likely a value leaking out of the handler's
+      # last expression, after work that succeeded
+      other when is_error_like(other) ->
+        fail_unexpected(job, event_name, handler_module, event_struct, other)
+
       other ->
-        unexpected_return(job, event_name, handler_module, event_struct, other)
+        Logger.error(
+          "Event handler returned unexpected value: #{inspect(other)} for #{event_name} by #{inspect(handler_module)}. " <>
+            "It isn't an error, so the job is recorded as completed"
+        )
+
+        :ok
     end
   end
 
@@ -209,7 +227,7 @@ defmodule ObanEvents.DispatchWorker do
       if __MODULE__.SnoozePeriod.valid?(period) do
         pass_snooze(snooze, event_name, handler_module)
       else
-        unexpected_return(job, event_name, handler_module, event_struct, snooze)
+        fail_unexpected(job, event_name, handler_module, event_struct, snooze)
       end
     end
   else
@@ -223,9 +241,9 @@ defmodule ObanEvents.DispatchWorker do
     snooze
   end
 
-  # Anything but the documented results is a failure, so a handler returning
-  # e.g. a bare :error is retried, not marked completed
-  defp unexpected_return(job, event_name, handler_module, event_struct, value) do
+  # Fails the job for an error-like return or a snooze Oban wouldn't accept,
+  # so it is retried, not marked completed
+  defp fail_unexpected(job, event_name, handler_module, event_struct, value) do
     Logger.error(
       "Event handler returned unexpected value: #{inspect(value)} for #{event_name} by #{inspect(handler_module)}"
     )

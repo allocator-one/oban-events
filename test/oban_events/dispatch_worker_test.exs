@@ -39,6 +39,18 @@ defmodule ObanEvents.DispatchWorkerTest do
       :unexpected_return_value
     end
 
+    def handle_event(:test_event, %Event{data: %{"action" => "error_triple"}}),
+      do: {:error, :smtp, :timeout}
+
+    # Values that leak out of a handler's last expression
+    def handle_event(:test_event, %Event{data: %{"action" => "nil"}}), do: nil
+
+    def handle_event(:test_event, %Event{data: %{"action" => "struct"}}),
+      do: %Oban.Job{id: 1}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "list"}}),
+      do: [%Oban.Job{id: 1}, %Oban.Job{id: 2}]
+
     def handle_event(:test_event, %Event{data: %{"action" => "snooze"}}), do: {:snooze, 30}
 
     def handle_event(:test_event, %Event{data: %{"action" => "snooze_minutes"}}),
@@ -168,23 +180,74 @@ defmodule ObanEvents.DispatchWorkerTest do
       assert_received {:handler_called, :test_event, %{"action" => "success_with_result"}}
     end
 
-    test "treats an unexpected return value as a failure" do
-      job_args = %{
-        "event_name" => "test_event",
-        "handler_module" => "Elixir.ObanEvents.DispatchWorkerTest.TestHandler",
-        "data" => %{"action" => "unexpected"},
-        "event_id" => UUIDv7.generate(),
-        "idempotency_key" => UUIDv7.generate()
-      }
-
+    test "completes the job, with an error log, for a return value that isn't error-like" do
       log =
         capture_log(fn ->
-          assert {:error, {:unexpected_return, :unexpected_return_value}} =
-                   perform_job(DispatchWorker, job_args)
+          assert :ok = perform_job(DispatchWorker, job_args("unexpected"))
         end)
 
-      assert log =~ "Event handler returned unexpected value"
+      assert log =~ "[error]"
+      assert log =~ "Event handler returned unexpected value: :unexpected_return_value"
+      assert log =~ "for test_event by ObanEvents.DispatchWorkerTest.TestHandler"
+      assert log =~ "recorded as completed"
       assert_received {:handler_called, :test_event, %{"action" => "unexpected"}}
+    end
+
+    for {action, logged} <- [
+          {"nil", "nil"},
+          {"struct", "%Oban.Job{"},
+          {"list", "[%Oban.Job{"}
+        ] do
+      test "completes the job without calling handle_exhausted/4 when the handler returns a #{action}" do
+        log =
+          capture_log(fn ->
+            # The last attempt, when a failure would reach handle_exhausted/4
+            assert :ok =
+                     perform_job(DispatchWorker, job_args(unquote(action)),
+                       attempt: 3,
+                       max_attempts: 3
+                     )
+          end)
+
+        assert log =~ "Event handler returned unexpected value: #{unquote(logged)}"
+        assert log =~ "recorded as completed"
+        refute log =~ "exhausted all retry attempts"
+        refute_received {:exhausted_called, _, _, _}
+      end
+    end
+
+    test "treats a tuple that starts with :error as a failure" do
+      log =
+        capture_log(fn ->
+          assert {:error, {:unexpected_return, {:error, :smtp, :timeout}}} =
+                   perform_job(DispatchWorker, job_args("error_triple"),
+                     attempt: 1,
+                     max_attempts: 3
+                   )
+        end)
+
+      assert log =~ "Event handler returned unexpected value: {:error, :smtp, :timeout}"
+      refute log =~ "recorded as completed"
+      refute_received {:exhausted_called, _, _, _}
+    end
+
+    test "calls handle_exhausted/4 for an error-like return on the last attempt" do
+      capture_log(fn ->
+        assert {:error, {:unexpected_return, {:error, :smtp, :timeout}}} =
+                 perform_job(DispatchWorker, job_args("error_triple"),
+                   attempt: 3,
+                   max_attempts: 3
+                 )
+
+        assert {:error, {:unexpected_return, :error}} =
+                 perform_job(DispatchWorker, job_args("bare_error"), attempt: 3, max_attempts: 3)
+      end)
+
+      assert_received {:exhausted_called, :test_event, ObanEvents.DispatchWorkerTest.TestHandler,
+                       {:unexpected_return, {:error, :smtp, :timeout}}}
+
+      assert_received {:exhausted_called, :test_event, ObanEvents.DispatchWorkerTest.TestHandler,
+                       {:unexpected_return, :error}}
     end
 
     test "re-raises a crash without calling handle_exhausted/4 before the last attempt" do
@@ -296,6 +359,7 @@ defmodule ObanEvents.DispatchWorkerTest do
         end)
 
       assert log =~ "Event handler returned unexpected value: :error"
+      refute log =~ "recorded as completed"
       assert_received {:handler_called, :test_event, %{"action" => "bare_error"}}
     end
   end
