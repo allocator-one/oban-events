@@ -427,6 +427,15 @@ defmodule ObanEventsTest do
       def handle_event(_event, %Event{}), do: {:snooze, {5, :minutes}}
     end
 
+    # Oban snoozes for 0 seconds, though Oban.Period.t() starts at 1
+    defmodule ZeroSnoozeHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:snooze, 0}
+    end
+
     defmodule BadUnitSnoozeHandler do
       @moduledoc false
       use ObanEvents.Handler
@@ -469,6 +478,7 @@ defmodule ObanEventsTest do
         failing_event: [ObanEventsTest.FailingHandler],
         bare_error_event: [ObanEventsTest.BareErrorHandler],
         snoozing_event: [ObanEventsTest.SnoozingHandler],
+        zero_snooze_event: [ObanEventsTest.ZeroSnoozeHandler],
         bad_unit_snooze_event: [ObanEventsTest.BadUnitSnoozeHandler],
         negative_snooze_event: [ObanEventsTest.NegativeSnoozeHandler],
         raising_event: [ObanEventsTest.RaisingHandler],
@@ -524,6 +534,19 @@ defmodule ObanEventsTest do
       assert {:ok, [job]} = EventsWithExhaustedHandler.emit(:snoozing_event, %{"test" => "data"})
 
       assert job.state == "scheduled"
+      refute_received {:exhausted_called, _, _, _, _}
+    end
+
+    test "passes a snooze for 0 seconds through to Oban instead of failing it" do
+      log =
+        capture_log(fn ->
+          assert {:ok, [job]} =
+                   EventsWithExhaustedHandler.emit(:zero_snooze_event, %{"test" => "data"})
+
+          assert job.state == "scheduled"
+        end)
+
+      refute log =~ "Event handler returned unexpected value"
       refute_received {:exhausted_called, _, _, _, _}
     end
 

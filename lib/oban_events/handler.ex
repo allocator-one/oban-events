@@ -34,7 +34,7 @@ defmodule ObanEvents.Handler do
   - `{:error, reason}` - Event processing failed (will trigger Oban retry)
   - `{:snooze, period}` - Run the job again after `period` seconds (or a
     period such as `{5, :minutes}`), as Oban's `{:snooze, period}` does,
-    without using up an attempt
+    without using up an attempt. `{:snooze, 0}` runs it again right away
   - `{:cancel, reason}` - Stop for good: Oban cancels the job without
     retrying it, and `handle_exhausted/4` is not called
 
@@ -84,21 +84,32 @@ defmodule ObanEvents.Handler do
 
   # Oban's own type where the installed Oban documents it (2.21.0 and later),
   # so the units can't drift from Oban's. The condition is the one the worker
-  # uses to decide whether to check a snooze's period
+  # uses to decide whether to check a snooze's period.
+  #
+  # non_neg_integer() is added because Oban.Period.t() starts at 1, while
+  # Oban's is_valid_period/1 guard accepts 0 and snoozes for it. With
+  # Oban.Period.t() alone, dialyzer would report a handler returning
+  # {:snooze, 0} as breaking the callback. See oban-bg/oban#1539
   if ObanEvents.SnoozeCheck.enabled?() do
     @typedoc """
-    How long to snooze for: `t:Oban.Period.t/0`, which is seconds or a tuple
-    such as `{5, :minutes}`. On Oban older than 2.21.0 this type is looser,
-    because the period isn't checked there.
+    How long to snooze for: seconds, where `0` runs the job again right away,
+    or a `t:Oban.Period.t/0` tuple such as `{5, :minutes}`.
+
+    `t:Oban.Period.t/0` on its own leaves out `0`, which Oban accepts
+    ([oban-bg/oban#1539](https://github.com/oban-bg/oban/issues/1539)). On
+    Oban older than 2.21.0 this type is looser, because the period isn't
+    checked there.
     """
-    @type snooze_period :: Oban.Period.t()
+    @type snooze_period :: non_neg_integer() | Oban.Period.t()
   else
     @typedoc """
-    How long to snooze for: seconds, or a tuple such as `{5, :minutes}` where
-    the installed Oban takes one. On Oban 2.21.0 and later this type is
-    `Oban.Period.t()`.
+    How long to snooze for: seconds, where `0` runs the job again right away,
+    or a tuple such as `{5, :minutes}` where the installed Oban takes one.
+
+    On Oban 2.21.0 and later this type is
+    `non_neg_integer() | Oban.Period.t()`.
     """
-    @type snooze_period :: pos_integer() | {pos_integer(), atom()}
+    @type snooze_period :: non_neg_integer() | {pos_integer(), atom()}
   end
 
   @doc """
