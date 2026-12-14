@@ -330,7 +330,9 @@ It runs the handler as a job would: the data goes through JSON first, so the han
 keys, and the test fails if the handler returns anything but a documented value. That catches a
 handler whose last expression leaks, say, the struct from `Repo.insert!`. It takes the same
 options as `build_event/2`, such as `correlation_id:`. `build_event/2` builds only the `Event`,
-for when you want to call `handle_event/2` yourself.
+for when you want to call `handle_event/2` yourself. It sends the data through JSON too, so
+`build_event(%{user_id: 123}).data` is `%{"user_id" => 123}`, and data that JSON can't encode
+raises.
 
 Check that code emits an event with `Oban.Testing`:
 

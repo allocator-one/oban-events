@@ -6,6 +6,10 @@ defmodule ObanEvents.Testing do
   returns. `build_event/2` creates an Event struct without needing to
   manually construct all metadata fields.
 
+  Both give the handler the data as a job would. A job's arguments are
+  stored as JSON, so atom keys and atom values arrive as strings, a
+  `DateTime` as an ISO 8601 string, and so on.
+
   ## Usage
 
       defmodule MyApp.EmailHandlerTest do
@@ -48,11 +52,10 @@ defmodule ObanEvents.Testing do
 
   It does what happens between `emit` and the handler:
 
-  - `data` is encoded to JSON and decoded again, as a job's arguments are, so
-    atom keys and atom values arrive as strings. Data that can't be encoded
-    raises, as it would when emitted.
-  - An `ObanEvents.Event` is built around the data. `opts` are those of
-    `build_event/2`.
+  - An `ObanEvents.Event` is built with `build_event/2`, which takes the same
+    `opts`. It encodes `data` to JSON and decodes it again, as a job's
+    arguments are, so atom keys and atom values arrive as strings. Data that
+    can't be encoded raises.
   - `handler.handle_event(event_name, event)` is called.
 
   The result is returned if it is one a handler may return: `:ok`,
@@ -83,7 +86,7 @@ defmodule ObanEvents.Testing do
           | {:cancel, any()}
   def perform_handler(handler, event_name, data, opts \\ [])
       when is_atom(handler) and is_atom(event_name) and is_map(data) and is_list(opts) do
-    event = data |> json_recode() |> build_event(opts)
+    event = build_event(data, opts)
     result = handler.handle_event(event_name, event)
 
     assert documented_return?(result), """
@@ -111,41 +114,22 @@ defmodule ObanEvents.Testing do
   defp documented_return?({:snooze, period}), do: DispatchWorker.valid_snooze_period?(period)
   defp documented_return?(_other), do: false
 
-  defp json_recode(data) do
-    json = json_library()
-
-    data |> json.encode!() |> json.decode!()
-  end
-
-  # The library Oban recodes job arguments with in its testing and inline
-  # modes. Since 2.19.0 that is Elixir's JSON where it exists (Elixir 1.18 and
-  # later) and Jason otherwise. Before 2.19.0 it is Jason, which those
-  # versions depend on. Oban.JSON, which makes that choice, is private to
-  # Oban, so the choice is repeated here
-  defp json_library do
-    cond do
-      Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) ->
-        JSON
-
-      Code.ensure_loaded?(Jason) ->
-        Jason
-
-      true ->
-        raise "perform_handler/4 needs a JSON library: add :jason to your dependencies"
-    end
-  end
-
   @doc """
   Builds an Event struct for testing.
 
   Automatically generates `event_id` and `idempotency_key` if not provided.
   Sets `causation_id` and `correlation_id` to `nil` by default.
 
+  `data` is encoded to JSON and decoded again, as a job's arguments are, so
+  the event holds what a handler receives in production: string keys, atoms
+  as strings, a `DateTime` as an ISO 8601 string. Data that JSON can't
+  encode, such as a PID or a tuple, raises.
+
   ## Examples
 
-      iex> event = build_event(%{"user_id" => 123})
+      iex> event = build_event(%{user_id: 123, status: :active})
       %Event{
-        data: %{"user_id" => 123},
+        data: %{"user_id" => 123, "status" => "active"},
         event_id: "01933b7e-...",
         idempotency_key: "01933b7e-...",
         causation_id: nil,
@@ -167,11 +151,35 @@ defmodule ObanEvents.Testing do
   @spec build_event(map(), keyword()) :: Event.t()
   def build_event(data, opts \\ []) when is_map(data) do
     %Event{
-      data: data,
+      data: json_recode(data),
       event_id: Keyword.get(opts, :event_id, UUIDv7.generate()),
       idempotency_key: Keyword.get(opts, :idempotency_key, UUIDv7.generate()),
       causation_id: Keyword.get(opts, :causation_id),
       correlation_id: Keyword.get(opts, :correlation_id)
     }
+  end
+
+  defp json_recode(data) do
+    json = json_library()
+
+    data |> json.encode!() |> json.decode!()
+  end
+
+  # The library Oban recodes job arguments with in its testing and inline
+  # modes. Since 2.19.0 that is Elixir's JSON where it exists (Elixir 1.18 and
+  # later) and Jason otherwise. Before 2.19.0 it is Jason, which those
+  # versions depend on. Oban.JSON, which makes that choice, is private to
+  # Oban, so the choice is repeated here
+  defp json_library do
+    cond do
+      Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) ->
+        JSON
+
+      Code.ensure_loaded?(Jason) ->
+        Jason
+
+      true ->
+        raise "ObanEvents.Testing needs a JSON library: add :jason to your dependencies"
+    end
   end
 end

@@ -170,6 +170,46 @@ defmodule ObanEvents.TestingTest do
       assert event1.idempotency_key != event2.idempotency_key
     end
 
+    test "gives atom keys back as string keys, at every level" do
+      event = build_event(%{user_id: 123, profile: %{name: "Ann", tags: [%{id: 1}]}})
+
+      assert event.data == %{
+               "user_id" => 123,
+               "profile" => %{"name" => "Ann", "tags" => [%{"id" => 1}]}
+             }
+    end
+
+    test "gives an atom value back as a string" do
+      event = build_event(%{"status" => :active, "roles" => [:admin, :owner]})
+
+      assert event.data == %{"status" => "active", "roles" => ["admin", "owner"]}
+    end
+
+    test "gives a DateTime back as an ISO 8601 string" do
+      event = build_event(%{"at" => ~U[2026-01-02 03:04:05Z]})
+
+      assert event.data == %{"at" => "2026-01-02T03:04:05Z"}
+    end
+
+    test "returns string-keyed data that is already JSON unchanged" do
+      data = %{
+        "id" => 123,
+        "price" => 9.5,
+        "name" => "Ann",
+        "active" => true,
+        "deleted_at" => nil,
+        "tags" => ["a", "b"],
+        "address" => %{"city" => "Berlin", "lines" => []}
+      }
+
+      assert build_event(data).data == data
+    end
+
+    test "raises for data that can't be stored as JSON" do
+      assert_raise Protocol.UndefinedError, fn -> build_event(%{"pid" => self()}) end
+      assert_raise Protocol.UndefinedError, fn -> build_event(%{"pair" => {1, 2}}) end
+    end
+
     test "works with empty data map" do
       event = build_event(%{})
 
