@@ -99,7 +99,7 @@ defmodule ObanEvents.DispatchWorker do
         fail(job, event_name, handler_module, event_struct, reason)
 
       # Oban's own results, passed through so a handler can wait and retry
-      # later without using up an attempt, or stop retrying for good
+      # later without it costing a retry, or stop retrying for good
       {:snooze, _period} = snooze ->
         snooze(snooze, job, event_name, handler_module, event_struct)
 

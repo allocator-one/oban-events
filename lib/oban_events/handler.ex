@@ -110,16 +110,20 @@ defmodule ObanEvents.Handler do
   # non_neg_integer() is added because Oban.Period.t() starts at 1, while
   # Oban's is_valid_period/1 guard accepts 0 and snoozes for it. With
   # Oban.Period.t() alone, dialyzer would report a handler returning
-  # {:snooze, 0} as breaking the callback. See oban-bg/oban#1539
+  # {:snooze, 0} as breaking the callback. Oban.Worker.result() adds 0 the
+  # same way from Oban 2.24.3, but Oban.Period.t() itself still starts at 1.
+  # See oban-bg/oban#1539
   if ObanEvents.SnoozeCheck.enabled?() do
     @typedoc """
     How long to snooze for: seconds, where `0` runs the job again right away,
     or a `t:Oban.Period.t/0` tuple such as `{5, :minutes}`.
 
     `t:Oban.Period.t/0` on its own leaves out `0`, which Oban accepts
-    ([oban-bg/oban#1539](https://github.com/oban-bg/oban/issues/1539)). On
-    Oban older than 2.21.0 this type is looser, because the period isn't
-    checked there.
+    ([oban-bg/oban#1539](https://github.com/oban-bg/oban/issues/1539)).
+    From Oban 2.24.3 its worker result type, `t:Oban.Worker.result/0`,
+    accepts `0` too, by the same union as here. `t:Oban.Period.t/0` still
+    starts at 1, so the union is needed on every Oban version. On Oban older
+    than 2.21.0 this type is looser, because the period isn't checked there.
     """
     @type snooze_period :: non_neg_integer() | Oban.Period.t()
   else
