@@ -11,11 +11,12 @@ defmodule ObanEvents.Testing do
   `DateTime` as an ISO 8601 string, and so on.
 
   The JSON library is the one Oban's own testing modes use: Elixir's `JSON`
-  on Elixir 1.18 and later, otherwise Jason. A database usually encodes job
-  arguments with the library configured for Postgrex, Jason by default. So
-  a struct that implements only `Jason.Encoder` raises here although it
-  would encode in production. Implementing or deriving `JSON.Encoder` as
-  well resolves it.
+  on Elixir 1.18 and later, otherwise Jason. In production the arguments are
+  encoded by the library configured for your database adapter, often Jason
+  by default. So a struct that implements only `Jason.Encoder` raises here
+  although it would encode in production. Oban's inline testing mode and
+  `Oban.Testing.perform_job/3` recode the same way, so a test that emits the
+  event raises too. Deriving `JSON.Encoder` as well fixes both.
 
   ## Usage
 
@@ -172,20 +173,23 @@ defmodule ObanEvents.Testing do
   # modes. Since 2.19.0 that is Elixir's JSON where it exists (Elixir 1.18 and
   # later) and Jason otherwise. Before 2.19.0 it is Jason, which those
   # versions depend on. Oban.JSON, which makes that choice, is private to
-  # Oban, so the choice is repeated here. It is made at compile time, as
-  # Oban.JSON does, so a module that isn't there is never referenced. Oban
-  # depends on Jason, optionally from 2.19.0, so Jason is compiled first when
-  # it is present
-  cond do
-    Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) ->
-      defp json_recode(data), do: data |> JSON.encode!() |> JSON.decode!()
-
-    Code.ensure_loaded?(Jason) ->
-      defp json_recode(data), do: data |> Jason.encode!() |> Jason.decode!()
-
-    true ->
-      defp json_recode(_data) do
-        raise "ObanEvents.Testing needs a JSON library: add :jason to your dependencies"
+  # Oban, so the choice is repeated here.
+  #
+  # It is made at runtime, so adding Jason later works without recompiling
+  # ObanEvents, which doesn't depend on Jason. The functions are called with
+  # apply/3 because a direct mod.encode!() call makes Elixir 1.20 infer that
+  # mod may be Jason and warn that Jason is undefined when it isn't installed
+  defp json_recode(data) do
+    mod =
+      cond do
+        Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) -> JSON
+        Code.ensure_loaded?(Jason) -> Jason
+        true -> raise "ObanEvents.Testing needs a JSON library: add :jason to your dependencies"
       end
+
+    # credo:disable-for-next-line Credo.Check.Refactor.Apply
+    encoded = apply(mod, :encode!, [data])
+    # credo:disable-for-next-line Credo.Check.Refactor.Apply
+    apply(mod, :decode!, [encoded])
   end
 end
