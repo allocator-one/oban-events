@@ -45,6 +45,11 @@ defmodule ObanEvents.DispatchWorker do
             when value == :error or
                    (is_tuple(value) and tuple_size(value) > 0 and elem(value, 0) == :error)
 
+  # Oban's deprecated :discard or {:discard, reason}
+  defguardp is_discard(value)
+            when value == :discard or
+                   (is_tuple(value) and tuple_size(value) == 2 and elem(value, 0) == :discard)
+
   @impl Oban.Worker
   def perform(
         %Oban.Job{
@@ -109,6 +114,12 @@ defmodule ObanEvents.DispatchWorker do
         )
 
         cancel
+
+      # Oban's deprecated way to stop retrying, which a handler may return
+      # out of habit. It is cancelled as asked, but :discard itself is never
+      # passed to Oban, so it keeps working when Oban drops it
+      discard when is_discard(discard) ->
+        discard_as_cancel(discard, event_name, handler_module)
 
       # Neither documented nor Oban's own. What looks like an error is one,
       # and anything else is most likely a value leaking out of the handler's
@@ -239,6 +250,22 @@ defmodule ObanEvents.DispatchWorker do
   defp pass_snooze(snooze, event_name, handler_module) do
     Logger.debug("Event snoozed: #{event_name} by #{inspect(handler_module)}")
     snooze
+  end
+
+  defp discard_as_cancel(value, event_name, handler_module) do
+    reason =
+      case value do
+        {:discard, reason} -> reason
+        :discard -> :discard
+      end
+
+    Logger.warning(
+      "Event handler returned #{inspect(value)} for #{event_name} by #{inspect(handler_module)}. " <>
+        "It is treated as {:cancel, #{inspect(reason)}}. Oban deprecates :discard, " <>
+        "so return {:cancel, reason} instead"
+    )
+
+    {:cancel, reason}
   end
 
   # Fails the job for an error-like return or a snooze Oban wouldn't accept,

@@ -67,6 +67,11 @@ defmodule ObanEvents.DispatchWorkerTest do
     def handle_event(:test_event, %Event{data: %{"action" => "cancel"}}),
       do: {:cancel, :no_longer_needed}
 
+    def handle_event(:test_event, %Event{data: %{"action" => "discard"}}),
+      do: {:discard, :not_wanted}
+
+    def handle_event(:test_event, %Event{data: %{"action" => "bare_discard"}}), do: :discard
+
     def handle_event(:test_event, %Event{data: %{"action" => "bare_error"}}) do
       send(self(), {:handler_called, :test_event, %{"action" => "bare_error"}})
       :error
@@ -342,6 +347,34 @@ defmodule ObanEvents.DispatchWorkerTest do
         end)
 
       assert log =~ "Event cancelled: test_event"
+    end
+
+    for {action, result, logged} <- [
+          {"discard", {:cancel, :not_wanted}, "{:discard, :not_wanted}"},
+          {"bare_discard", {:cancel, :discard}, ":discard"}
+        ] do
+      test "cancels the job, with a warning, when the handler returns #{logged}" do
+        log =
+          capture_log(fn ->
+            # The last attempt, when a failure would reach handle_exhausted/4
+            assert unquote(Macro.escape(result)) ==
+                     perform_job(DispatchWorker, job_args(unquote(action)),
+                       attempt: 3,
+                       max_attempts: 3
+                     )
+          end)
+
+        assert log =~ "[warning]"
+
+        assert log =~
+                 "Event handler returned #{unquote(logged)} for test_event by ObanEvents.DispatchWorkerTest.TestHandler"
+
+        assert log =~ "treated as #{inspect(unquote(Macro.escape(result)))}"
+        assert log =~ "return {:cancel, reason} instead"
+        refute log =~ "recorded as completed"
+        refute log =~ "exhausted all retry attempts"
+        refute_received {:exhausted_called, _, _, _}
+      end
     end
 
     test "treats a bare :error return as a failure" do

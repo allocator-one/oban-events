@@ -50,6 +50,9 @@ defmodule ObanEvents.Handler do
     handler and the value, and `handle_exhausted/4` is not called. The work
     most likely succeeded and the value leaked out of the handler's last
     expression, so running it again would repeat the work.
+  - **Oban's deprecated `:discard` and `{:discard, reason}`** are treated as
+    `{:cancel, reason}` (`{:cancel, :discard}` for the bare atom), with a
+    warning. Return `{:cancel, reason}` instead.
 
   A snooze whose period Oban doesn't accept, such as
   `{:snooze, {5, :microseconds}}` or `{:snooze, -1}`, counts as a failure too.
@@ -166,6 +169,8 @@ defmodule ObanEvents.Handler do
   - Anything else, such as `nil`, a struct or a list, is recorded as
     completed with an error log that names the event, the handler and the
     value. The job is not retried and `handle_exhausted/4` is not called.
+  - Oban's deprecated `:discard` and `{:discard, reason}` are treated as
+    `{:cancel, reason}`, with a warning. Return `{:cancel, reason}` instead.
 
   End a handler with an explicit `:ok`, or match the result
   (`{:ok, _} = ...`), so that the value of a last expression such as

@@ -195,6 +195,8 @@ like:
 - **Anything else**, such as `nil`, a struct or a list, is recorded as completed, with an error
   log naming the event, the handler and the value. It is not retried, because the work most
   likely succeeded and the value leaked out of the handler's last expression.
+- **Oban's deprecated `:discard` and `{:discard, reason}`** are treated as `{:cancel, reason}`
+  (`{:cancel, :discard}` for the bare atom), with a warning. Return `{:cancel, reason}` instead.
 
 So end a handler with an explicit `:ok`, or match the result (`{:ok, _} = ...`). A handler that
 ends with `Repo.insert!(...)` returns a struct, and one that ends with `Oban.insert_all(...)`
