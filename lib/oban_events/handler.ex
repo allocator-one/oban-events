@@ -33,8 +33,10 @@ defmodule ObanEvents.Handler do
   - `{:ok, result}` - Event processed successfully with a result
   - `{:error, reason}` - Event processing failed (will trigger Oban retry)
   - `{:snooze, period}` - Run the job again after `period` seconds (or a
-    period such as `{5, :minutes}`), as Oban's `{:snooze, period}` does,
-    without using up an attempt. `{:snooze, 0}` runs it again right away
+    period such as `{5, :minutes}`), as Oban's `{:snooze, period}` does.
+    A snooze doesn't cost the job a retry: from Oban 2.24.0 the attempt
+    isn't counted, and before that Oban raises `max_attempts` by one per
+    snooze. `{:snooze, 0}` runs it again right away
   - `{:cancel, reason}` - Stop for good: Oban cancels the job without
     retrying it, and `handle_exhausted/4` is not called
 
