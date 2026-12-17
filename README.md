@@ -133,7 +133,7 @@ Add `oban_events` next to `oban` in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:oban_events, "~> 1.1"},
+    {:oban_events, "~> 1.2"},
     {:oban, "~> 2.0"}
   ]
 end
