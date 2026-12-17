@@ -14,7 +14,9 @@ defmodule ObanEvents.MixProject do
       deps: deps(),
       test_coverage: [tool: ExCoveralls],
       dialyzer: [
-        plt_file: {:no_warn, "priv/plts/dialyzer.plt"}
+        plt_file: {:no_warn, "priv/plts/dialyzer.plt"},
+        # ObanEvents.Testing asserts with ExUnit, which is not a dependency
+        plt_add_apps: [:ex_unit]
       ],
 
       # Hex
