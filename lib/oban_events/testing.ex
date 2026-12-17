@@ -10,6 +10,13 @@ defmodule ObanEvents.Testing do
   stored as JSON, so atom keys and atom values arrive as strings, a
   `DateTime` as an ISO 8601 string, and so on.
 
+  The JSON library is the one Oban's own testing modes use: Elixir's `JSON`
+  on Elixir 1.18 and later, otherwise Jason. A database usually encodes job
+  arguments with the library configured for Postgrex, Jason by default. So
+  a struct that implements only `Jason.Encoder` raises here although it
+  would encode in production. Implementing or deriving `JSON.Encoder` as
+  well resolves it.
+
   ## Usage
 
       defmodule MyApp.EmailHandlerTest do
@@ -123,7 +130,9 @@ defmodule ObanEvents.Testing do
   `data` is encoded to JSON and decoded again, as a job's arguments are, so
   the event holds what a handler receives in production: string keys, atoms
   as strings, a `DateTime` as an ISO 8601 string. Data that JSON can't
-  encode, such as a PID or a tuple, raises.
+  encode, such as a PID or a tuple, raises, and so does a struct that
+  implements only `Jason.Encoder` when Elixir's `JSON` is used (see the
+  module docs).
 
   ## Examples
 
@@ -159,27 +168,24 @@ defmodule ObanEvents.Testing do
     }
   end
 
-  defp json_recode(data) do
-    json = json_library()
-
-    data |> json.encode!() |> json.decode!()
-  end
-
   # The library Oban recodes job arguments with in its testing and inline
   # modes. Since 2.19.0 that is Elixir's JSON where it exists (Elixir 1.18 and
   # later) and Jason otherwise. Before 2.19.0 it is Jason, which those
   # versions depend on. Oban.JSON, which makes that choice, is private to
-  # Oban, so the choice is repeated here
-  defp json_library do
-    cond do
-      Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) ->
-        JSON
+  # Oban, so the choice is repeated here. It is made at compile time, as
+  # Oban.JSON does, so a module that isn't there is never referenced. Oban
+  # depends on Jason, optionally from 2.19.0, so Jason is compiled first when
+  # it is present
+  cond do
+    Code.ensure_loaded?(Oban.JSON) and Code.ensure_loaded?(JSON) ->
+      defp json_recode(data), do: data |> JSON.encode!() |> JSON.decode!()
 
-      Code.ensure_loaded?(Jason) ->
-        Jason
+    Code.ensure_loaded?(Jason) ->
+      defp json_recode(data), do: data |> Jason.encode!() |> Jason.decode!()
 
-      true ->
+    true ->
+      defp json_recode(_data) do
         raise "ObanEvents.Testing needs a JSON library: add :jason to your dependencies"
-    end
+      end
   end
 end

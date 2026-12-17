@@ -42,6 +42,12 @@ jobs:
       - name: Install dependencies
         run: mix deps.get
 
+      # Without the dev and test dependencies, as an app that uses ObanEvents
+      # compiles it. Jason is only there through those, so this catches code
+      # that only compiles without warnings when Jason is present
+      - name: Compile without dev and test dependencies
+        run: MIX_ENV=prod mix compile --warnings-as-errors
+
       - name: Check formatting
         if: matrix.lint
         run: mix format --check-formatted
