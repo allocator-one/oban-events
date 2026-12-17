@@ -418,6 +418,57 @@ defmodule ObanEventsTest do
       def handle_event(_event, %Event{}), do: :error
     end
 
+    # Handler that signals failure with a tuple that isn't {:error, reason}
+    defmodule ErrorTripleHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:error, :smtp, :timeout}
+    end
+
+    # Handlers whose last expression leaks a value that isn't an error
+    defmodule NilHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: nil
+    end
+
+    defmodule StructHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: %Oban.Job{id: 1}
+    end
+
+    defmodule ListHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: [%Oban.Job{id: 1}, %Oban.Job{id: 2}]
+    end
+
+    # Handlers that return Oban's deprecated :discard, which is cancelled
+    defmodule DiscardHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: {:discard, :not_wanted}
+    end
+
+    defmodule BareDiscardHandler do
+      @moduledoc false
+      use ObanEvents.Handler
+
+      @impl true
+      def handle_event(_event, %Event{}), do: :discard
+    end
+
     # Handlers that snooze: for a period Oban accepts, and for two it doesn't
     defmodule SnoozingHandler do
       @moduledoc false
@@ -477,6 +528,12 @@ defmodule ObanEventsTest do
       @events %{
         failing_event: [ObanEventsTest.FailingHandler],
         bare_error_event: [ObanEventsTest.BareErrorHandler],
+        error_triple_event: [ObanEventsTest.ErrorTripleHandler],
+        nil_event: [ObanEventsTest.NilHandler],
+        struct_event: [ObanEventsTest.StructHandler],
+        list_event: [ObanEventsTest.ListHandler],
+        discard_event: [ObanEventsTest.DiscardHandler],
+        bare_discard_event: [ObanEventsTest.BareDiscardHandler],
         snoozing_event: [ObanEventsTest.SnoozingHandler],
         zero_snooze_event: [ObanEventsTest.ZeroSnoozeHandler],
         bad_unit_snooze_event: [ObanEventsTest.BadUnitSnoozeHandler],
@@ -528,6 +585,58 @@ defmodule ObanEventsTest do
 
       assert_received {:exhausted_called, :bare_error_event, ObanEventsTest.BareErrorHandler,
                        _event, {:unexpected_return, :error}}
+    end
+
+    test "calls handle_exhausted/4 when a handler keeps returning a tuple that starts with :error" do
+      capture_log(fn ->
+        assert {:ok, [job]} =
+                 EventsWithExhaustedHandler.emit(:error_triple_event, %{"test" => "data"})
+
+        assert job.state == "discarded"
+      end)
+
+      assert_received {:exhausted_called, :error_triple_event, ObanEventsTest.ErrorTripleHandler,
+                       _event, {:unexpected_return, {:error, :smtp, :timeout}}}
+    end
+
+    for {event, logged} <- [
+          nil_event: "nil",
+          struct_event: "%Oban.Job{",
+          list_event: "[%Oban.Job{"
+        ] do
+      test "completes a #{event} job, without handle_exhausted/4, as its return isn't error-like" do
+        log =
+          capture_log(fn ->
+            assert {:ok, [job]} =
+                     EventsWithExhaustedHandler.emit(unquote(event), %{"test" => "data"})
+
+            assert job.state == "completed"
+          end)
+
+        assert log =~ "Event handler returned unexpected value: #{unquote(logged)}"
+        assert log =~ "recorded as completed"
+        refute_received {:exhausted_called, _, _, _, _}
+      end
+    end
+
+    for {event, logged} <- [
+          discard_event: "{:discard, :not_wanted}",
+          bare_discard_event: ":discard"
+        ] do
+      test "cancels a #{event} job, without handle_exhausted/4, as Oban's :discard is a cancel" do
+        log =
+          capture_log(fn ->
+            assert {:ok, [job]} =
+                     EventsWithExhaustedHandler.emit(unquote(event), %{"test" => "data"})
+
+            assert job.state == "cancelled"
+          end)
+
+        assert log =~ "Event handler returned #{unquote(logged)}"
+        refute log =~ "recorded as completed"
+        refute log =~ "exhausted all retry attempts"
+        refute_received {:exhausted_called, _, _, _, _}
+      end
     end
 
     test "doesn't call handle_exhausted/4 when a handler snoozes for a valid period" do

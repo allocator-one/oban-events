@@ -29,7 +29,8 @@ defmodule ObanEvents.DispatchWorker do
   ## Observability
 
   All event processing is logged at DEBUG level for successful processing
-  and ERROR level for failures. Check Oban Web UI for job history.
+  and ERROR level for failures and for return values a handler shouldn't
+  have given. Check Oban Web UI for job history.
   """
 
   use Oban.Worker
@@ -37,6 +38,17 @@ defmodule ObanEvents.DispatchWorker do
   require Logger
 
   alias ObanEvents.Event
+
+  # A bare :error, or a tuple that starts with :error, such as
+  # {:error, :smtp, reason}
+  defguardp is_error_like(value)
+            when value == :error or
+                   (is_tuple(value) and tuple_size(value) > 0 and elem(value, 0) == :error)
+
+  # Oban's deprecated :discard or {:discard, reason}
+  defguardp is_discard(value)
+            when value == :discard or
+                   (is_tuple(value) and tuple_size(value) == 2 and elem(value, 0) == :discard)
 
   @impl Oban.Worker
   def perform(
@@ -92,7 +104,7 @@ defmodule ObanEvents.DispatchWorker do
         fail(job, event_name, handler_module, event_struct, reason)
 
       # Oban's own results, passed through so a handler can wait and retry
-      # later without using up an attempt, or stop retrying for good
+      # later without it costing a retry, or stop retrying for good
       {:snooze, _period} = snooze ->
         snooze(snooze, job, event_name, handler_module, event_struct)
 
@@ -103,8 +115,25 @@ defmodule ObanEvents.DispatchWorker do
 
         cancel
 
+      # Oban's deprecated way to stop retrying, which a handler may return
+      # out of habit. It is cancelled as asked, but :discard itself is never
+      # passed to Oban, so it keeps working when Oban drops it
+      discard when is_discard(discard) ->
+        discard_as_cancel(discard, event_name, handler_module)
+
+      # Neither documented nor Oban's own. What looks like an error is one,
+      # and anything else is most likely a value leaking out of the handler's
+      # last expression, after work that succeeded
+      other when is_error_like(other) ->
+        fail_unexpected(job, event_name, handler_module, event_struct, other)
+
       other ->
-        unexpected_return(job, event_name, handler_module, event_struct, other)
+        Logger.error(
+          "Event handler returned unexpected value: #{inspect(other)} for #{event_name} by #{inspect(handler_module)}. " <>
+            "It isn't an error, so the job is recorded as completed"
+        )
+
+        :ok
     end
   end
 
@@ -209,7 +238,7 @@ defmodule ObanEvents.DispatchWorker do
       if __MODULE__.SnoozePeriod.valid?(period) do
         pass_snooze(snooze, event_name, handler_module)
       else
-        unexpected_return(job, event_name, handler_module, event_struct, snooze)
+        fail_unexpected(job, event_name, handler_module, event_struct, snooze)
       end
     end
   else
@@ -223,9 +252,25 @@ defmodule ObanEvents.DispatchWorker do
     snooze
   end
 
-  # Anything but the documented results is a failure, so a handler returning
-  # e.g. a bare :error is retried, not marked completed
-  defp unexpected_return(job, event_name, handler_module, event_struct, value) do
+  defp discard_as_cancel(value, event_name, handler_module) do
+    reason =
+      case value do
+        {:discard, reason} -> reason
+        :discard -> :discard
+      end
+
+    Logger.warning(
+      "Event handler returned #{inspect(value)} for #{event_name} by #{inspect(handler_module)}. " <>
+        "It is treated as {:cancel, #{inspect(reason)}}. Oban deprecates :discard, " <>
+        "so return {:cancel, reason} instead"
+    )
+
+    {:cancel, reason}
+  end
+
+  # Fails the job for an error-like return or a snooze Oban wouldn't accept,
+  # so it is retried, not marked completed
+  defp fail_unexpected(job, event_name, handler_module, event_struct, value) do
     Logger.error(
       "Event handler returned unexpected value: #{inspect(value)} for #{event_name} by #{inspect(handler_module)}"
     )
