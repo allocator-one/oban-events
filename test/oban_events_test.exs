@@ -639,6 +639,8 @@ defmodule ObanEventsTest do
       end
     end
 
+    # Before Oban 2.24.0, inline testing mode raises on a period tuple
+    @tag :needs_oban_2_24
     test "doesn't call handle_exhausted/4 when a handler snoozes for a valid period" do
       assert {:ok, [job]} = EventsWithExhaustedHandler.emit(:snoozing_event, %{"test" => "data"})
 
@@ -660,6 +662,7 @@ defmodule ObanEventsTest do
     end
 
     # Oban would record these jobs as completed, without retrying them
+    @tag :needs_oban_2_21
     test "calls handle_exhausted/4 when a handler snoozes with a unit Oban doesn't have" do
       capture_log(fn ->
         assert {:ok, [job]} =
@@ -673,6 +676,7 @@ defmodule ObanEventsTest do
                        {:unexpected_return, {:snooze, {5, :microseconds}}}}
     end
 
+    @tag :needs_oban_2_21
     test "calls handle_exhausted/4 when a handler snoozes for a negative period" do
       capture_log(fn ->
         assert {:ok, [job]} =

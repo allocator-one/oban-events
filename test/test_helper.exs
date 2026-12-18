@@ -32,4 +32,14 @@ alias ObanEvents.Test.{ObanMigration, Repo}
     plugins: false
   )
 
-ExUnit.start()
+# Tests tagged :needs_oban_2_21 or :needs_oban_2_24 cover behaviour that only
+# exists from that Oban version on, so they are skipped on an older one. CI
+# also runs the suite on the oldest supported Oban.
+oban_version = :oban |> Application.spec(:vsn) |> List.to_string() |> Version.parse!()
+
+exclude =
+  for {tag, since} <- [needs_oban_2_21: "2.21.0", needs_oban_2_24: "2.24.0"],
+      Version.compare(oban_version, since) == :lt,
+      do: tag
+
+ExUnit.start(exclude: exclude)
