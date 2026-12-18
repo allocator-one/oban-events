@@ -109,6 +109,11 @@ defmodule ObanEvents.TestingTest do
           {"bad_unit_snooze", "{:snooze, {5, :microseconds}}"},
           {"negative_snooze", "{:snooze, -1}"}
         ] do
+      # The period of a snooze is only checked on Oban 2.21.0 and later
+      if return in ["bad_unit_snooze", "negative_snooze"] do
+        @tag :needs_oban_2_21
+      end
+
       test "fails when the handler returns #{received}" do
         error =
           assert_raise ExUnit.AssertionError, fn ->

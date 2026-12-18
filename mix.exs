@@ -42,7 +42,7 @@ defmodule ObanEvents.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:oban, "~> 2.0"},
+      {:oban, "~> 2.17"},
       {:uuidv7, "~> 0.2 or ~> 1.0"},
       # In-memory SQLite backs the test Repo, so Oban's startup migration
       # check passes without a database server

@@ -134,7 +134,7 @@ Add `oban_events` next to `oban` in `mix.exs`:
 def deps do
   [
     {:oban_events, "~> 1.2"},
-    {:oban, "~> 2.0"}
+    {:oban, "~> 2.17"}
   ]
 end
 ```

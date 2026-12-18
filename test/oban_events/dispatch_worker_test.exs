@@ -286,17 +286,27 @@ defmodule ObanEvents.DispatchWorkerTest do
       log =
         capture_log(fn ->
           assert {:snooze, 30} = perform_job(DispatchWorker, job_args("snooze"))
-
-          assert {:snooze, {5, :minutes}} =
-                   perform_job(DispatchWorker, job_args("snooze_minutes"))
-
           assert {:snooze, 0} = perform_job(DispatchWorker, job_args("snooze_now"))
         end)
 
       refute log =~ "Event handler returned unexpected value"
     end
 
-    # Oban would record these jobs as completed, without retrying them
+    # Before Oban 2.21.0, perform_job/3 rejects a period tuple
+    @tag :needs_oban_2_21
+    test "passes a {:snooze, period} result with a period tuple through to Oban" do
+      log =
+        capture_log(fn ->
+          assert {:snooze, {5, :minutes}} =
+                   perform_job(DispatchWorker, job_args("snooze_minutes"))
+        end)
+
+      refute log =~ "Event handler returned unexpected value"
+    end
+
+    # Oban would record these jobs as completed, without retrying them. The
+    # period is only checked on Oban 2.21.0 and later
+    @tag :needs_oban_2_21
     test "treats a snooze with a unit Oban doesn't have as a failure" do
       log =
         capture_log(fn ->
@@ -312,6 +322,7 @@ defmodule ObanEvents.DispatchWorkerTest do
       refute_received {:exhausted_called, _, _, _}
     end
 
+    @tag :needs_oban_2_21
     test "treats a snooze with a negative period as a failure" do
       log =
         capture_log(fn ->
@@ -327,6 +338,7 @@ defmodule ObanEvents.DispatchWorkerTest do
       refute_received {:exhausted_called, _, _, _}
     end
 
+    @tag :needs_oban_2_21
     test "calls handle_exhausted/4 for an invalid snooze on the last attempt" do
       capture_log(fn ->
         assert {:error, {:unexpected_return, {:snooze, -1}}} =

@@ -8,15 +8,20 @@ on:
 
 jobs:
   test:
-    name: Test (Elixir ${{matrix.elixir}} | OTP ${{matrix.otp}})
+    name: Test (Elixir ${{matrix.elixir}} | OTP ${{matrix.otp}}${{ matrix.oban && format(' | Oban {0}', matrix.oban) || '' }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Oldest supported (mix.exs: elixir "~> 1.17")
+          # Oldest supported (mix.exs: elixir "~> 1.17"), with the Oban in mix.lock
           - elixir: '1.17'
             otp: '27'
+          # Oldest supported Oban (mix.exs: oban "~> 2.17"), in place of the one
+          # in mix.lock, which the other jobs use
+          - elixir: '1.17'
+            otp: '27'
+            oban: '2.17.0'
           # Newest; formatting and Credo only run here, since the formatter's
           # output can differ between Elixir versions
           - elixir: '1.20'
@@ -36,8 +41,17 @@ jobs:
         uses: actions/cache@v6
         with:
           path: deps
-          key: ${{ runner.os }}-mix-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-
+          key: ${{ runner.os }}-mix-${{ matrix.oban }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-${{ matrix.oban }}-
+
+      # The grep fails the job if the requirement in mix.exs changed and the
+      # sed no longer matches, so this can't quietly test the locked Oban
+      - name: Pin Oban ${{matrix.oban}}
+        if: matrix.oban
+        run: |
+          sed -i 's/{:oban, "~> [0-9.]*"}/{:oban, "== ${{matrix.oban}}"}/' mix.exs
+          grep -q '{:oban, "== ${{matrix.oban}}"}' mix.exs
+          mix deps.unlock oban
 
       - name: Install dependencies
         run: mix deps.get
@@ -61,8 +75,8 @@ jobs:
         uses: actions/cache@v6
         with:
           path: priv/plts
-          key: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('**/mix.lock') }}
-          restore-keys: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-
+          key: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.oban }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: ${{ runner.os }}-plt-${{ matrix.elixir }}-${{ matrix.otp }}-${{ matrix.oban }}-
 
       - name: Run Dialyzer
         run: mix dialyzer --format github
@@ -70,7 +84,9 @@ jobs:
       - name: Run tests with coverage
         run: mix coveralls.json
 
+      # Not from the pinned job: it skips the tests an older Oban can't run
       - name: Upload coverage to Codecov
+        if: ${{ !matrix.oban }}
         uses: codecov/codecov-action@v7
         with:
           files: ./cover/excoveralls.json
